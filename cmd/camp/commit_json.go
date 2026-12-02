@@ -78,6 +78,46 @@ type excludedFileJSON struct {
 	Reason string `json:"reason"`
 	// ArtifactRoot is the root camp declared, set only for size_guard.
 	ArtifactRoot string `json:"artifact_root,omitempty"`
+	// Bulk carries the bulk_guard entry's advice, matching the text report.
+	Bulk *bulkAdviceJSON `json:"bulk,omitempty"`
+}
+
+// bulkAdviceJSON is what a bulk refusal tells the caller to do.
+type bulkAdviceJSON struct {
+	// HasTrackedFiles is true when Path already holds tracked files, so
+	// ignoring or declaring Path itself is never offered.
+	HasTrackedFiles bool `json:"has_tracked_files"`
+	// CleanDirs lists folders under Path with no tracked files. When
+	// CleanDirsClear is true they are the folders Targets names; otherwise
+	// they are a breakdown only. Always an array, never null.
+	CleanDirs      []bulkDirJSON `json:"clean_dirs"`
+	CleanDirsClear bool          `json:"clean_dirs_clear"`
+	// Targets are the directories the gitignore and artifacts_add remedies
+	// apply to. Always an array, never null.
+	Targets []string `json:"targets"`
+	// Remedies names each remedy offered: gitignore, artifacts_add,
+	// commit_large, bulk_guard_off.
+	Remedies []string `json:"remedies"`
+}
+
+type bulkDirJSON struct {
+	Path  string `json:"path"`
+	Files int    `json:"files"`
+	Bytes int64  `json:"bytes"`
+}
+
+func newBulkAdviceJSON(advice cmdutil.BulkAdvice) *bulkAdviceJSON {
+	doc := &bulkAdviceJSON{
+		HasTrackedFiles: advice.Violation.PrefixTracked,
+		CleanDirs:       []bulkDirJSON{},
+		CleanDirsClear:  advice.Violation.CleanDirsClear,
+		Targets:         append([]string{}, advice.Targets...),
+		Remedies:        advice.Remedies(),
+	}
+	for _, dir := range advice.Violation.CleanDirs {
+		doc.CleanDirs = append(doc.CleanDirs, bulkDirJSON{Path: dir.Path, Files: dir.Count, Bytes: dir.Bytes})
+	}
+	return doc
 }
 
 // Exclusion reasons. size_guard is the auto-handled case; the next two come
@@ -186,17 +226,15 @@ func (r *commitJSONResult) applyGuardRefusal(blocked *git.GuardBlockedError) {
 		reason = reasonNestedRepoBlocked
 	}
 	for _, v := range blocked.Violations {
-		path := v.Path
-		size := v.Size
+		entry := excludedFileJSON{Path: v.Path, Size: v.Size, Reason: reason}
 		if v.Kind == stageguard.Bulk {
 			// A bulk violation describes a directory, not one file; report the
 			// prefix and its total so the caller sees what was refused.
-			path = v.CommonPrefix
-			size = v.TotalBytes
+			entry.Path = v.CommonPrefix
+			entry.Size = v.TotalBytes
+			entry.Bulk = newBulkAdviceJSON(cmdutil.NewBulkAdvice(blocked.RepoPath, []stageguard.GuardViolation{v}))
 		}
-		r.Excluded = append(r.Excluded, excludedFileJSON{
-			Path: path, Size: size, Reason: reason,
-		})
+		r.Excluded = append(r.Excluded, entry)
 	}
 }
 

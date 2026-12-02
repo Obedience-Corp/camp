@@ -44,6 +44,9 @@ func CheckStagingWithDirectoryLinks(ctx context.Context, repoPath string, limits
 	// the bulk batch, turning the flagship scenario into a block.
 	violations, remaining := checkPerFile(candidates, limits)
 	if bulk, found := detectBulk(remaining, limits); found {
+		if err := describeBulkPrefix(ctx, repoPath, &bulk, untrackedOnly(remaining), limits.MaxAddedFiles); err != nil {
+			return nil, err
+		}
 		violations = append(violations, bulk)
 	}
 
@@ -142,12 +145,7 @@ func detectBulk(candidates []Candidate, limits GuardLimits) (GuardViolation, boo
 		return GuardViolation{}, false
 	}
 
-	untracked := make([]Candidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.Untracked {
-			untracked = append(untracked, candidate)
-		}
-	}
+	untracked := untrackedOnly(candidates)
 	if len(untracked) < limits.MaxAddedFiles {
 		return GuardViolation{}, false
 	}
