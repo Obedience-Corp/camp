@@ -41,6 +41,10 @@ type GuardLimits = stageguard.GuardLimits
 // rather than matching text.
 type GuardViolation = stageguard.GuardViolation
 
+// DirTally is one directory's share of a Bulk violation, as listed in its
+// CleanDirs.
+type DirTally = stageguard.DirTally
+
 // ViolationKind distinguishes which guard produced a violation. Each kind
 // carries a different remedy, so consumers switch on it to decide what to say.
 type ViolationKind = stageguard.ViolationKind
