@@ -293,6 +293,10 @@ type Intent struct {
 	// Meeting is present only for structured notes under notes/meetings.
 	Meeting *MeetingMetadata `yaml:"meeting,omitempty"`
 
+	// CompletionReviewedEvidence is the landed evidence a person declined to
+	// mark done on; only newer evidence asks again.
+	CompletionReviewedEvidence string `yaml:"completion_reviewed_evidence,omitempty"`
+
 	// Runtime fields (not serialized to YAML)
 	Path              string             `yaml:"-"` // Filesystem path to the intent file
 	Content           string             `yaml:"-"` // Markdown body content (after frontmatter)

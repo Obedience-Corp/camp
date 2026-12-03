@@ -16,9 +16,17 @@ const EvidenceWorkflowRunCompleted = "workflow_run_completed"
 // accepting a camp fresh prompt is the only path that records it.
 const EvidenceMergedBranch = "merged_branch"
 
+// EvidenceLandedImplementation is inference evidence: every primary scope's
+// work is on its default branch. Like EvidenceMergedBranch it never
+// auto-promotes.
+const EvidenceLandedImplementation = "landed_implementation"
+
 // runStatusCompleted is the RunStatus value the localrun replay assigns after a
 // workflow_run_completed event (internal/workitem/localrun.go).
 const runStatusCompleted = "completed"
+
+// RunStatusCompleted is runStatusCompleted for callers outside the package.
+const RunStatusCompleted = runStatusCompleted
 
 // SweepDisposition is what a completed run entitles a workitem to. It varies by
 // type: the loop is the work for a bug or chore, but not for research or design.
@@ -34,6 +42,7 @@ const (
 // Sweep skip reason codes: the stable machine-readable half of a reported skip.
 const (
 	SkipDesignAwaitsImplementation = "design_awaits_implementation"
+	SkipDesignUnlinked             = "design_unlinked"
 	SkipRecentWrites               = "recent_writes"
 	SkipLinkedScope                = "linked_scope"
 	SkipNeedsRouting               = "needs_routing"
@@ -66,9 +75,12 @@ type SweepSkip struct {
 }
 
 // SweepPlan is one discovery pass classified: actionable, and deliberately not.
+// Designs holds designs with a completed run: a design is done when its
+// linked work lands, which the landed pass decides, not run completion.
 type SweepPlan struct {
 	Candidates []SweepCandidate
 	Skipped    []SweepSkip
+	Designs    []SweepCandidate
 }
 
 // PlanSweep classifies items whose workflow run completed. Pure function: no
@@ -106,10 +118,9 @@ func PlanSweep(items []WorkItem) SweepPlan {
 			continue
 		}
 		if item.WorkflowType == WorkflowTypeDesign {
-			plan.Skipped = append(plan.Skipped, SweepSkip{
+			plan.Designs = append(plan.Designs, SweepCandidate{
 				Item:   item,
-				Reason: SkipDesignAwaitsImplementation,
-				Detail: "design awaits implementation evidence (a merged branch or a completed festival)",
+				Reason: EvidenceLandedImplementation,
 				RunID:  wf.LatestRunID,
 			})
 			continue
@@ -125,7 +136,7 @@ func PlanSweep(items []WorkItem) SweepPlan {
 }
 
 // DispositionOf maps a workflow type to its disposition. Design never reaches
-// here; PlanSweep records it as a skip.
+// here; PlanSweep hands it to the landed pass.
 func DispositionOf(wt WorkflowType) SweepDisposition {
 	switch wt {
 	case WorkflowTypeExplore, WorkflowTypeResearch:

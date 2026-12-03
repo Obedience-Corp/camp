@@ -28,11 +28,21 @@ const (
 	completionReview      completionDecision = "review"
 	completionAcknowledge completionDecision = "acknowledge"
 	completionRecurring   completionDecision = "recurring"
+	// completionSkipLanded records the landed evidence a person declined. It
+	// is the landed prompt's Skip answer, not a command-line decision.
+	completionSkipLanded completionDecision = "skip-landed"
 )
 
 type completionSnapshot struct {
-	Policy        wkitem.CompletionPolicy `json:"policy"`
-	ReviewedRunID string                  `json:"reviewed_run_id,omitempty"`
+	Policy           wkitem.CompletionPolicy `json:"policy"`
+	ReviewedRunID    string                  `json:"reviewed_run_id,omitempty"`
+	ReviewedEvidence string                  `json:"reviewed_evidence,omitempty"`
+}
+
+// completionRequest is one decision; Evidence is set only for skip-landed.
+type completionRequest struct {
+	Decision completionDecision
+	Evidence string
 }
 
 type completionResult struct {
@@ -71,7 +81,7 @@ review until review is restored. Persistent decisions live in the versioned
 			if err != nil {
 				return err
 			}
-			result, err := setWorkitemCompletion(cmd.Context(), cmd, args[0], decision)
+			result, err := setWorkitemCompletion(cmd.Context(), cmd, args[0], completionRequest{Decision: decision})
 			if err != nil {
 				return err
 			}
@@ -112,24 +122,35 @@ func completionState(meta *wkitem.Metadata) completionSnapshot {
 	state := completionSnapshot{Policy: policy}
 	if meta != nil {
 		state.ReviewedRunID = meta.CompletionReviewedRunID
+		state.ReviewedEvidence = meta.CompletionReviewedEvidence
 	}
 	return state
 }
 
-func applyCompletionDecision(meta *wkitem.Metadata, decision completionDecision, workflow *wkitem.WorkItemWorkflow) (completionSnapshot, completionSnapshot, bool, error) {
+// applyCompletionDecision computes the new state. review clears every
+// acknowledgement; the other decisions keep the landed evidence a person
+// already declined.
+func applyCompletionDecision(meta *wkitem.Metadata, req completionRequest, workflow *wkitem.WorkItemWorkflow) (completionSnapshot, completionSnapshot, bool, error) {
 	before := completionState(meta)
+	decision := req.Decision
 	var after completionSnapshot
 	switch decision {
 	case completionReview:
 		after = completionSnapshot{Policy: wkitem.CompletionPolicyReview}
 	case completionRecurring:
-		after = completionSnapshot{Policy: wkitem.CompletionPolicyRecurring}
+		after = completionSnapshot{Policy: wkitem.CompletionPolicyRecurring, ReviewedEvidence: before.ReviewedEvidence}
 	case completionAcknowledge:
 		if workflow == nil || workflow.ActiveRunID != "" || workflow.LatestRunStatus != "completed" || workflow.LatestRunID == "" {
 			return before, before, false, camperrors.NewValidation("completion",
 				"acknowledge requires a latest completed workflow run and no active run", nil)
 		}
-		after = completionSnapshot{Policy: wkitem.CompletionPolicyReview, ReviewedRunID: workflow.LatestRunID}
+		after = completionSnapshot{Policy: wkitem.CompletionPolicyReview, ReviewedRunID: workflow.LatestRunID, ReviewedEvidence: before.ReviewedEvidence}
+	case completionSkipLanded:
+		if strings.TrimSpace(req.Evidence) == "" {
+			return before, before, false, camperrors.NewValidation("completion", "skip-landed requires the evidence being declined", nil)
+		}
+		after = before
+		after.ReviewedEvidence = req.Evidence
 	default:
 		return before, before, false, camperrors.NewValidation("completion", "unsupported decision", nil)
 	}
@@ -140,7 +161,8 @@ func applyCompletionDecision(meta *wkitem.Metadata, decision completionDecision,
 	return before, after, changed, nil
 }
 
-func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg string, decision completionDecision) (*completionResult, error) {
+func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg string, req completionRequest) (*completionResult, error) {
+	decision := req.Decision
 	cfg, root, err := config.LoadCampaignConfigFromCwd(ctx)
 	if err != nil {
 		return nil, camperrors.Wrap(err, "not in a camp directory")
@@ -158,7 +180,7 @@ func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg 
 	if err != nil {
 		return nil, err
 	}
-	before, after, changed, err := applyCompletionDecision(meta, decision, wi.WorkflowMeta)
+	before, after, changed, err := applyCompletionDecision(meta, req, wi.WorkflowMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +226,7 @@ func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg 
 		meta.CompletionPolicy = ""
 	}
 	meta.CompletionReviewedRunID = after.ReviewedRunID
+	meta.CompletionReviewedEvidence = after.ReviewedEvidence
 	if err := writeMarker(filepath.Dir(markerPath), *meta); err != nil {
 		return nil, err
 	}
@@ -215,11 +238,12 @@ func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg 
 	})
 	emitter := ledger.NewFromRoot(ctx, root, ledger.WarnTo(cmd.ErrOrStderr()))
 	emitter.Emit(ctx, ledgerkit.KindDecided, ledgerkit.Scope{Workitem: meta.ID},
-		ledger.WithWhy(completionCommitTitle(decision, meta.Ref, after.ReviewedRunID)),
+		ledger.WithWhy(completionCommitTitle(req, meta.Ref, after.ReviewedRunID)),
 		ledger.WithPayload(map[string]any{
 			"target": "completion", "decision": string(decision),
 			"before_policy": string(before.Policy), "after_policy": string(after.Policy),
 			"before_reviewed_run_id": before.ReviewedRunID, "after_reviewed_run_id": after.ReviewedRunID,
+			"before_reviewed_evidence": before.ReviewedEvidence, "after_reviewed_evidence": after.ReviewedEvidence,
 		}))
 
 	files := []string{markerPath, filepath.Join(root, ".campaign", "workitems", wkaudit.AuditFile)}
@@ -229,7 +253,7 @@ func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg 
 			Files: commit.NormalizeFiles(root, files...), SelectiveOnly: true,
 		},
 		Action: commit.WorkitemEdit, WorkitemID: meta.ID, WorkitemRef: meta.Ref,
-		Title: completionCommitTitle(decision, meta.Ref, after.ReviewedRunID),
+		Title: completionCommitTitle(req, meta.Ref, after.ReviewedRunID),
 	})
 	result.Committed, result.Deferred = res.Committed, res.Deferred
 	if res.Err != nil {
@@ -241,8 +265,10 @@ func setWorkitemCompletion(ctx context.Context, cmd *cobra.Command, selectorArg 
 	return result, nil
 }
 
-func completionCommitTitle(decision completionDecision, ref, runID string) string {
-	switch decision {
+func completionCommitTitle(req completionRequest, ref, runID string) string {
+	switch req.Decision {
+	case completionSkipLanded:
+		return fmt.Sprintf("skip landed evidence %s for %s", req.Evidence, ref)
 	case completionAcknowledge:
 		return fmt.Sprintf("acknowledge completed run %s for %s", runID, ref)
 	case completionRecurring:
@@ -274,6 +300,9 @@ func emitCompletionHuman(w io.Writer, result *completionResult, decision complet
 		return err
 	case completionRecurring:
 		_, err := fmt.Fprintf(w, "completion policy set: %s = recurring\n", result.Workitem.Ref)
+		return err
+	case completionSkipLanded:
+		_, err := fmt.Fprintf(w, "  skipped %s; asks again when newer work lands\n", result.Workitem.Ref)
 		return err
 	default:
 		_, err := fmt.Fprintf(w, "completion review restored: %s\n", result.Workitem.Ref)

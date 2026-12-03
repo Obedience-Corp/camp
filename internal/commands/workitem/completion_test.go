@@ -28,6 +28,7 @@ func TestApplyCompletionDecision(t *testing.T) {
 		name       string
 		meta       *wkitem.Metadata
 		decision   completionDecision
+		evidence   string
 		workflow   *wkitem.WorkItemWorkflow
 		want       completionSnapshot
 		wantChange bool
@@ -44,12 +45,21 @@ func TestApplyCompletionDecision(t *testing.T) {
 			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview}, wantChange: true},
 		{name: "default review no-op", meta: &wkitem.Metadata{}, decision: completionReview,
 			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview}},
+		{name: "skip-landed keeps policy and run", meta: &wkitem.Metadata{CompletionReviewedRunID: "run-001"}, decision: completionSkipLanded, evidence: "3f9c0a1e",
+			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview, ReviewedRunID: "run-001", ReviewedEvidence: "3f9c0a1e"}, wantChange: true},
+		{name: "skip-landed at the same evidence is a no-op", meta: &wkitem.Metadata{CompletionReviewedEvidence: "3f9c0a1e"}, decision: completionSkipLanded, evidence: "3f9c0a1e",
+			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview, ReviewedEvidence: "3f9c0a1e"}},
+		{name: "skip-landed requires evidence", meta: &wkitem.Metadata{}, decision: completionSkipLanded, wantErr: true},
+		{name: "acknowledge keeps declined evidence", meta: &wkitem.Metadata{CompletionReviewedEvidence: "abc"}, decision: completionAcknowledge, workflow: completed,
+			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview, ReviewedRunID: "run-002", ReviewedEvidence: "abc"}, wantChange: true},
+		{name: "review clears declined evidence", meta: &wkitem.Metadata{CompletionReviewedEvidence: "abc"}, decision: completionReview,
+			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview}, wantChange: true},
 		{name: "explicit review canonicalized", meta: &wkitem.Metadata{CompletionPolicy: wkitem.CompletionPolicyReview}, decision: completionReview,
 			want: completionSnapshot{Policy: wkitem.CompletionPolicyReview}, wantChange: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, after, changed, err := applyCompletionDecision(tc.meta, tc.decision, tc.workflow)
+			_, after, changed, err := applyCompletionDecision(tc.meta, completionRequest{Decision: tc.decision, Evidence: tc.evidence}, tc.workflow)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("expected error")

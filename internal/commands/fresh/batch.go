@@ -137,8 +137,8 @@ func runFreshBatch(ctx context.Context, cfg *config.FreshConfig, targets []fresh
 	fmt.Println(ui.Info(header))
 	fmt.Println()
 
-	// campRoot for the per-project merged-branch backstop; best-effort (the
-	// backstop no-ops on "off" and self-resolves the root if this is empty).
+	// campRoot for per-project merge-fact recording; best-effort (recording
+	// self-resolves the root if this is empty).
 	batchCampRoot, _ := campaign.DetectCached(ctx)
 
 	var succeeded, failed int
@@ -162,7 +162,6 @@ func runFreshBatch(ctx context.Context, cfg *config.FreshConfig, targets []fresh
 			followUps:          followUps,
 			dryRun:             flags.dryRun,
 			campRoot:           batchCampRoot,
-			mergedWorkitems:    cfg.ResolveFreshMergedWorkitems(),
 			cleanupStack:       flags.cleanupStack,
 			allowDefaultTarget: flags.allowDefaultTarget,
 		})

@@ -312,7 +312,7 @@ What a completed run entitles a workitem to depends on its type:
 | --- | --- |
 | `bug`, `chore`, `feature`, custom | The loop was the work: promoted to the local `dungeon/completed`. |
 | `explore`, `research` | Findings exist and need a home: the prompt offers `docs/<subdir>`, completed, someday, archive, or keep working. Never moved automatically. |
-| `design` | Never promoted here. A design is done when it is implemented, so it waits for a merged branch (`merged_workitems`) or a completed festival. |
+| `design` | Never promoted on its run alone. A design is done when its run completed and its linked work has landed, which the landed pass (`merged_workitems`) checks. |
 
 Two guards apply in every mode and are always reported with their reason:
 
@@ -324,14 +324,62 @@ Two guards apply in every mode and are always reported with their reason:
   out from under whoever holds it. In `prompt` mode the links appear in the
   question instead, and accepting releases them in the same commit as the move.
 
-`merged_workitems` is the tier-2 backstop, run per project: a workitem whose
-branch merged is inferred evidence, so it never promotes on its own. `prompt`
-asks on a TTY and reports otherwise, `report` prints the exact promote command,
-`off` skips it.
+`merged_workitems` controls the landed pass, which runs once per `camp fresh`
+after tier 1, and after `camp workitem sweep`. It reads local git only (it never
+fetches) for every active workitem with `role: primary` links. Each linked
+project or worktree is settled when its work is on the default branch: WI-
+tagged commits there (including squash bodies that list them), a worktree
+branch that is an ancestor of it, or a merge recorded at prune. Only tags
+carrying this camp's id count, so another camp sharing a repository cannot
+settle an item. A linked directory that exists but is not a checkout of its
+repository settles only on a recorded merge. Leftovers of a removed worktree (ignored
+files plus a `.git` file whose gitdir no longer exists) read as a removed
+worktree instead. When every
+primary link is settled the item is inferred done, which never promotes on its
+own: `prompt` asks on a TTY and reports otherwise, `report` prints the exact
+promote command, `off` reads no git at all.
 
-`camp workitem sweep` performs the same tier-1 work outside a fresh cycle. It
-promotes automatically by default (which is what a script wants) and takes
-`--prompt` to ask instead.
+- Skip remembers the evidence in `completion_reviewed_evidence` (the
+  `.workitem` marker, or the intent's frontmatter). The item is asked about
+  again only when newer work lands.
+- An item with some links settled and others open is listed as held, with the
+  reason and the command to promote it anyway. An item with nothing landed is
+  ordinary work in progress and is not listed.
+- Only items with a `role: primary` link (`camp workitem link`) are checked.
+  Tagged commits alone do not say which repositories hold an item's work, so
+  an unlinked item is not evaluated.
+- A design whose run completed with no primary link is listed with
+  `link a project or promote`; one whose linked work has not landed anywhere is
+  listed as `design_awaits_implementation` with each link's reason.
+- A live worktree is judged by its checkout: unmerged is open, and a branch
+  already on the default branch counts only once the item's tagged commits
+  landed there. Workitem-tagged commits still unmerged on a local branch or on
+  `origin` hold the item.
+- Items with an active run, or whose latest run did not complete, are skipped;
+  so is `completion_policy: recurring`.
+
+Prune records a merged branch it deletes on the worktree link for that branch,
+as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
+`merged_workitems` says, when the deletion proves work merged: a squash or
+patch-id match, a merged pull request head, the item's tagged commits on the
+default branch, a tip that arrived with this run's pull, or a tip committed
+at or after the link was created (whole seconds, so a commit in the link's
+second counts) that reached the default branch through a merge rather than on
+its first-parent chain. The last two also require that no other branch
+shares or builds on the tip, so a branch cut at another branch's tip claims
+none of its work. A branch that is only an ancestor of the default
+branch (for example one that never had a commit) records nothing, and neither
+does a worktree linked after its untagged commits or an untagged local
+fast-forward merge: those are held as unknown with the command to promote
+them. The fact counts only once the worktree is gone, and not while
+the branch, locally or on `origin`, still holds commits off the default
+branch. Recording a fact is not a decision; `camp fresh` prints
+`recorded merge of <branch> on link <id>`, and `--dry-run` writes nothing.
+
+`camp workitem sweep` performs the same tier-1 work and landed pass outside a
+fresh cycle. It promotes completed runs automatically by default (which is what
+a script wants) and takes `--prompt` to ask instead; landed items are only
+listed unless `--prompt` asks about them. `--json` adds them under `landed`.
 
 Branch resolution order:
 

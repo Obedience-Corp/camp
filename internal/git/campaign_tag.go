@@ -324,6 +324,14 @@ func tagSegmentFor(rest string) (tagSegment, bool) {
 	return tagSegment{}, false
 }
 
+// TagFromCampaign reports whether a parsed tag was written by the camp with
+// this id, comparing the shortened form tags carry. An empty id matches
+// nothing: a camp without an id writes no tags.
+func TagFromCampaign(tc TagComponents, campaignID string) bool {
+	return campaignID != "" && tc.CampaignID != "" &&
+		shortCampaignID(tc.CampaignID) == shortCampaignID(campaignID)
+}
+
 // ParseTag extracts the components of a leading campaign tag, returning a
 // zero value when none is present.
 func ParseTag(subject string) TagComponents {

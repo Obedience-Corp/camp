@@ -44,7 +44,9 @@ type parsedIntent struct {
 	AssignedAt        time.Time        `yaml:"assigned_at,omitempty"`
 	WorkRef           []string         `yaml:"work_ref,omitempty"`
 	Meeting           *MeetingMetadata `yaml:"meeting,omitempty"`
-	frontmatterExtras []frontmatterEntry
+	// CompletionReviewedEvidence mirrors the .workitem field for intents.
+	CompletionReviewedEvidence string `yaml:"completion_reviewed_evidence,omitempty"`
+	frontmatterExtras          []frontmatterEntry
 }
 
 // toIntent converts a parsedIntent to an Intent, handling legacy field migration.
@@ -73,6 +75,8 @@ func (p *parsedIntent) toIntent() *Intent {
 		WorkRef:           p.WorkRef,
 		Meeting:           p.Meeting,
 		frontmatterExtras: p.frontmatterExtras,
+
+		CompletionReviewedEvidence: p.CompletionReviewedEvidence,
 	}
 
 	// Handle concept/project migration
@@ -123,6 +127,8 @@ var knownFrontmatterKeys = map[string]struct{}{
 	"assigned_at":        {},
 	"work_ref":           {},
 	"meeting":            {},
+
+	"completion_reviewed_evidence": {},
 }
 
 // ParseIntent parses an intent from markdown content with YAML frontmatter.

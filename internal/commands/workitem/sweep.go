@@ -19,7 +19,6 @@ import (
 	"github.com/Obedience-Corp/camp/internal/paths"
 	"github.com/Obedience-Corp/camp/internal/triage"
 	"github.com/Obedience-Corp/camp/internal/ui"
-	"github.com/Obedience-Corp/camp/internal/ui/interaction"
 	wkitem "github.com/Obedience-Corp/camp/internal/workitem"
 	wkaudit "github.com/Obedience-Corp/camp/internal/workitem/audit"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
@@ -62,8 +61,11 @@ type workitemSweepResult struct {
 	// ReleasedLinks names every link dropped because the workitem holding it was
 	// shelved, in enough detail to put it back by hand.
 	ReleasedLinks []releasedLink `json:"released_links,omitempty"`
-	Committed     bool           `json:"committed"`
-	Warnings      []string       `json:"warnings,omitempty"`
+	// Landed lists the items whose linked work is on its default branches, or
+	// is held from it. Inference evidence: the sweep never promotes these.
+	Landed    []workitemLandedEntry `json:"landed,omitempty"`
+	Committed bool                  `json:"committed"`
+	Warnings  []string              `json:"warnings,omitempty"`
 }
 
 type workitemSweepResultItem struct {
@@ -107,9 +109,9 @@ What a completed run entitles a workitem to depends on its type:
   bug, chore, feature, custom   The loop was the work, so the item is promoted
                                 to its local dungeon/completed.
   explore, research             The loop produced findings that need a home.
-  design                        Never promoted here: a design is done when it is
-                                implemented, so it waits for a merged branch or a
-                                completed festival instead.
+  design                        Never promoted on its run alone: a design is done
+                                when its run completed and the work its primary
+                                links name has landed on their default branches.
 
 Without --prompt the command promotes what it can and reports the rest, which is
 what an agent or a script wants. With --prompt it asks per item on a terminal and
@@ -121,9 +123,21 @@ is left alone (a session is probably still working in it), and without --prompt 
 directory holding a link is left alone too rather than moved out from under
 whoever holds it. Both are reported with their reason.
 
-Only loop-completion evidence (workflow_run_completed) drives this sweep;
-merged-branch evidence is handled separately by camp fresh. Festivals and intents
-are excluded.
+Only loop-completion evidence (workflow_run_completed) promotes automatically.
+After it, the landed pass reads local git (it never fetches) for every active
+workitem with primary links: when all of them have landed (tagged commits on the
+default branch, a merged worktree branch, or a merge camp fresh recorded at
+prune), the item is listed with its promote command, or asked about with
+--prompt. Skip remembers the evidence and asks again only when newer work lands.
+An item with something landed and something still open is listed as held, with
+the reason. A design whose run completed with nothing landed is reported as
+awaiting implementation. Only items with a primary link (camp workitem link) are
+checked: tagged commits alone do not say which repositories hold an item's work,
+and only tags carrying this camp's id count. Items whose workflow run is active,
+or whose latest run has not completed, are skipped: their own loop says they are
+still in progress. merged_workitems in fresh.yaml set to off turns the landed
+pass off.
+Festivals are excluded, and intents only take part in the landed pass.
 
 Each item moves independently: a failure on one (dirty git state, a path
 collision at its destination) is reported and the sweep continues to the next.
@@ -150,17 +164,17 @@ per-item error) and stays exit 0 so the structured result is the contract.`,
 // gatherSweepPlan loads the campaign and classifies every workitem with a
 // completed run from one discovery pass. Shared by the sweep command and camp
 // fresh's completed_runs handling so both plan against the same read.
-func gatherSweepPlan(ctx context.Context) (*config.CampaignConfig, string, wkitem.SweepPlan, error) {
+func gatherSweepPlan(ctx context.Context) (*config.CampaignConfig, string, []wkitem.WorkItem, wkitem.SweepPlan, error) {
 	cfg, root, err := config.LoadCampaignConfigFromCwd(ctx)
 	if err != nil {
-		return nil, "", wkitem.SweepPlan{}, camperrors.Wrap(err, "not in a camp directory")
+		return nil, "", nil, wkitem.SweepPlan{}, camperrors.Wrap(err, "not in a camp directory")
 	}
 	resolver := paths.NewResolverFromConfig(root, cfg)
 	items, err := wkitem.Discover(ctx, root, resolver)
 	if err != nil {
-		return nil, "", wkitem.SweepPlan{}, camperrors.Wrap(err, "discovering workitems")
+		return nil, "", nil, wkitem.SweepPlan{}, camperrors.Wrap(err, "discovering workitems")
 	}
-	return cfg, root, wkitem.PlanSweep(items), nil
+	return cfg, root, items, wkitem.PlanSweep(items), nil
 }
 
 func newSweepResult(dryRun bool, candidates int) workitemSweepResult {
@@ -180,6 +194,7 @@ func newSweepResult(dryRun bool, candidates int) workitemSweepResult {
 type sweepWork struct {
 	cfg          *config.CampaignConfig
 	root         string
+	items        []wkitem.WorkItem
 	actionable   []wkitem.SweepCandidate
 	skipped      []wkitem.SweepSkip
 	linkedScopes map[string][]links.Link
@@ -189,16 +204,27 @@ type sweepWork struct {
 // mode. The clock is read once and the link registry loaded once, so every
 // candidate in a run is judged against the same snapshot rather than a moving
 // one.
-func resolveSweepWork(ctx context.Context, mode string) (*sweepWork, error) {
-	cfg, root, plan, err := gatherSweepPlan(ctx)
+//
+// Mode off plans nothing for tier 1 but keeps the discovery for the landed
+// pass. With the landed pass off, designs with a completed run are reported
+// here instead, so turning it off never hides them.
+func resolveSweepWork(ctx context.Context, mode string, landedOn bool) (*sweepWork, error) {
+	cfg, root, items, plan, err := gatherSweepPlan(ctx)
 	if err != nil {
 		return nil, err
 	}
 	work := &sweepWork{
 		cfg:          cfg,
 		root:         root,
-		skipped:      plan.Skipped,
+		items:        items,
 		linkedScopes: map[string][]links.Link{},
+	}
+	if mode == FreshSweepModeOff {
+		return work, nil
+	}
+	work.skipped = plan.Skipped
+	if !landedOn {
+		work.skipped = append(work.skipped, designsAwaitingLanded(plan.Designs)...)
 	}
 	if len(plan.Candidates) == 0 {
 		return work, nil
@@ -349,29 +375,34 @@ func runWorkitemSweep(cmd *cobra.Command, opts sweepOptions) error {
 	if opts.Prompt {
 		configured = FreshSweepModePrompt
 	}
-	mode := resolveSweepMode(configured, ui.IsTerminal(), opts.JSON, opts.DryRun)
+	terminal := ui.IsTerminal()
+	mode := resolveSweepMode(configured, terminal, opts.JSON, opts.DryRun)
+	landedMode, err := sweepLandedMode(ctx, opts, terminal)
+	if err != nil {
+		return err
+	}
 
-	work, err := resolveSweepWork(ctx, mode)
+	work, err := resolveSweepWork(ctx, mode, landedMode != FreshSweepModeOff)
+	if err != nil {
+		return err
+	}
+	plan, err := planLandedFor(ctx, work, landedMode)
 	if err != nil {
 		return err
 	}
 	result := newSweepResult(opts.DryRun, len(work.actionable))
 	fillSweepSkips(work, &result)
+	result.Landed, result.Skipped = landedJSONEntries(plan, result.Skipped)
 
-	if mode == FreshSweepModeReport {
-		if opts.JSON {
-			fillSweepPlan(work.root, work.actionable, &result)
-			return emitSweepResult(cmd, &result, true)
+	switch mode {
+	case FreshSweepModeReport:
+		return reportWorkitemSweep(ctx, cmd, opts, work, plan, &result)
+	case FreshSweepModePrompt:
+		cancelled, err := runSweepPrompt(ctx, cmd, work)
+		if err != nil {
+			return err
 		}
-		if opts.DryRun {
-			fillSweepPlan(work.root, work.actionable, &result)
-			return emitSweepResultWithNotice(ctx, cmd, work, &result)
-		}
-		return emitSweepReport(ctx, cmd.OutOrStdout(), work)
-	}
-
-	if mode == FreshSweepModePrompt {
-		return runSweepPrompt(ctx, cmd, work)
+		return runLandedPass(ctx, cmd, work.cfg, work.root, plan, askUnlessCancelled(landedMode, cancelled))
 	}
 
 	// A mid-sweep context cancellation must propagate, never report as a clean
@@ -382,8 +413,13 @@ func runWorkitemSweep(cmd *cobra.Command, opts sweepOptions) error {
 		if err := emitSweepResult(cmd, &result, true); err != nil {
 			return err
 		}
-	} else if err := emitSweepResultWithNotice(ctx, cmd, work, &result); err != nil {
-		return err
+	} else {
+		if err := emitSweepResultWithNotice(ctx, cmd, work, &result); err != nil {
+			return err
+		}
+		if err := writeLandedReport(cmd.OutOrStdout(), plan, true); err != nil {
+			return err
+		}
 	}
 	if sweepErr != nil {
 		return sweepErr
@@ -605,64 +641,11 @@ func resolveSweepMode(configured string, terminal, jsonOut, dryRun bool) string 
 	}
 }
 
-// RunFreshSweep runs the tier-1 workitem sweep for camp fresh, reusing the same
-// internals as camp workitem sweep. mode "prompt" asks per workitem on a
-// terminal and reports otherwise; "report" prints the read-only banner and the
-// per-item reasons; "sweep" promotes what it can automatically. Callers must not
-// pass "off" (an opted-out campaign must pay for no discovery pass, which the
-// caller guards). When nothing is eligible and nothing was skipped, RunFreshSweep
-// is silent and mutates nothing.
-func RunFreshSweep(ctx context.Context, out io.Writer, mode string) error {
-	mode = resolveSweepMode(mode, ui.IsTerminal() || interaction.Available(ctx), false, false)
-	if mode == FreshSweepModeOff {
-		// The caller is supposed to have skipped the call entirely; returning
-		// here as well means a missed guard costs a no-op rather than a
-		// discovery pass an opted-out campaign never asked to pay for.
-		return nil
-	}
-
-	work, err := resolveSweepWork(ctx, mode)
-	if err != nil {
-		return err
-	}
-	if len(work.actionable) == 0 && len(work.skipped) == 0 {
-		// Nothing to sweep, but camp fresh is still a high-traffic surface:
-		// print the stale-triage notice when there is one.
-		return triage.WriteBanner(ctx, out, work.root, time.Now())
-	}
-
-	cmd := &cobra.Command{}
-	cmd.SetContext(ctx)
-	cmd.SetOut(out)
-	cmd.SetErr(out)
-
-	switch mode {
-	case FreshSweepModeReport:
-		return emitSweepReport(ctx, out, work)
-	case FreshSweepModePrompt:
-		return runSweepPrompt(ctx, cmd, work)
-	}
-
-	result := newSweepResult(false, len(work.actionable))
-	fillSweepSkips(work, &result)
-	sweepErr := executeSweepCandidates(ctx, cmd, work.cfg, work.root, work.actionable, &result)
-	if err := emitSweepResult(cmd, &result, false); err != nil {
-		return err
-	}
-	if sweepErr != nil {
-		return sweepErr
-	}
-	if result.Failed > 0 {
-		return camperrors.Newf("%d workitem(s) failed to sweep", result.Failed)
-	}
-	return nil
-}
-
 // PromoteMergedWorkitem promotes wi to its local dungeon/completed with the
 // given evidence, reusing the sweep's per-item move + audit + ledger + commit
-// path. Used by camp fresh's tier-2 merged-branch backstop when a human accepts
-// the prompt; evidence is EvidenceMergedBranch. Never called on inference
-// evidence without an explicit human accept upstream. Takes the already-resolved
+// path. Used by the landed pass when a person accepts its prompt; evidence is
+// EvidenceLandedImplementation. Never called on inference evidence without an
+// explicit accept upstream. Takes the already-resolved
 // cfg and root from the caller so a non-root cwd cannot resolve a different
 // campaign than the one fresh is operating on.
 func PromoteMergedWorkitem(ctx context.Context, out io.Writer, cfg *config.CampaignConfig, root string, wi wkitem.WorkItem, evidence string) error {

@@ -114,6 +114,9 @@ type Metadata struct {
 	// CompletionReviewedRunID acknowledges exactly one completed run while
 	// retaining review behavior for any later run.
 	CompletionReviewedRunID string `yaml:"completion_reviewed_run_id,omitempty"`
+	// CompletionReviewedEvidence is the landed evidence a person declined to
+	// promote on; only newer evidence asks again.
+	CompletionReviewedEvidence string `yaml:"completion_reviewed_evidence,omitempty"`
 }
 
 // LoadMetadata reads .workitem from dir on the host filesystem.

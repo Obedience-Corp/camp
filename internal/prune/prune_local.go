@@ -161,15 +161,17 @@ func deleteLocalBranches(ctx context.Context, path string, merged []string, forc
 		}
 
 		detail := ""
-		if _, isForced := forced[branch]; isForced {
+		_, isForced := forced[branch]
+		if isForced {
 			detail = "gone upstream"
 		}
 
 		if opts.DryRun {
 			pr.Results = append(pr.Results, Result{
-				Branch: branch,
-				Status: StatusWouldDelete,
-				Detail: detail,
+				Branch:          branch,
+				Status:          StatusWouldDelete,
+				Detail:          detail,
+				MergeEquivalent: isForced,
 			})
 			continue
 		}
@@ -189,9 +191,10 @@ func deleteLocalBranches(ctx context.Context, path string, merged []string, forc
 			})
 		} else {
 			pr.Results = append(pr.Results, Result{
-				Branch: branch,
-				Status: StatusDeleted,
-				Detail: detail,
+				Branch:          branch,
+				Status:          StatusDeleted,
+				Detail:          detail,
+				MergeEquivalent: isForced,
 			})
 		}
 	}

@@ -43,18 +43,20 @@ const (
 // The skips are printed first. They are decisions camp already made on the
 // user's behalf, and they belong in front of the questions rather than after
 // them, where they would read as an afterthought.
-func runSweepPrompt(ctx context.Context, cmd *cobra.Command, work *sweepWork) error {
+//
+// The bool reports a cancelled run, so the caller asks nothing further.
+func runSweepPrompt(ctx context.Context, cmd *cobra.Command, work *sweepWork) (bool, error) {
 	out := cmd.OutOrStdout()
 	if err := printWorkSkips(out, work); err != nil {
-		return err
+		return false, err
 	}
 	if len(work.actionable) == 0 {
-		return nil
+		return false, nil
 	}
 
 	for i, cand := range work.actionable {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		answer, cancelled, err := askSweepAnswer(ctx, work, cand)
 		if err != nil {
@@ -70,16 +72,16 @@ func runSweepPrompt(ctx context.Context, cmd *cobra.Command, work *sweepWork) er
 				_, _ = fmt.Fprintf(out, "  %s cancelled; %d workitem(s) left untouched\n",
 					ui.InfoIcon(), remaining)
 			}
-			return nil
+			return true, nil
 		}
 		if err := applySweepAnswer(ctx, cmd, work, cand, answer); err != nil {
 			if ctx.Err() != nil {
-				return err
+				return false, err
 			}
 			_, _ = fmt.Fprintf(out, "%s %s: %v\n", ui.WarningIcon(), cand.Item.RelativePath, err)
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func printWorkSkips(out io.Writer, work *sweepWork) error {
@@ -100,7 +102,7 @@ func printWorkSkips(out io.Writer, work *sweepWork) error {
 // askSweepAnswer runs the question for one candidate. Explore and research items
 // get the full set of destinations because "the loop finished" does not say where
 // the findings belong; every other type gets the same Promote/Skip confirm the
-// merged-branch backstop uses, since for those the loop was the work.
+// landed pass uses, since for those the loop was the work.
 //
 // The second return value reports a cancelled form (Ctrl+C) separately from a
 // declined one: declining means "not this workitem", cancelling means "stop".
@@ -179,7 +181,7 @@ func applySweepAnswer(ctx context.Context, cmd *cobra.Command, work *sweepWork, 
 		if answer == answerRecurring {
 			decision = completionRecurring
 		}
-		result, err := setWorkitemCompletion(ctx, cmd, wkitem.LinkWorkitemID(&cand.Item), decision)
+		result, err := setWorkitemCompletion(ctx, cmd, wkitem.LinkWorkitemID(&cand.Item), completionRequest{Decision: decision})
 		if err != nil {
 			return err
 		}

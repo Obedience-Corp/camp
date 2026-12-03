@@ -130,7 +130,7 @@ func TestIntegration_WorkitemProjectsDoctorWarning(t *testing.T) {
 		"--type", "feature", "--title", "DocItem", "--project", "projects/nonexistent")
 	require.NoError(t, err, "create --project: %s", out)
 
-	dout, derr := tc.RunCampInDir(campaignDir, "workitem", "doctor")
+	dout, derr := tc.RunCampInDir(campaignDir, "workitem", "doctor", "--verbose")
 	require.NoError(t, derr, "doctor must exit 0 when the only issue is a missing project path:\n%s", dout)
 	assert.Equal(t, 1, strings.Count(dout, "workitem.project.not-found"),
 		"expected exactly one missing-project finding:\n%s", dout)

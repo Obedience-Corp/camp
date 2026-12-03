@@ -154,12 +154,10 @@ func TestPlanSweep_TypeGating(t *testing.T) {
 		workflowType    WorkflowType
 		wantCandidate   bool
 		wantDisposition SweepDisposition
-		wantSkipReason  string
 	}{
 		{
-			name:           "design is never a candidate on run completion",
-			workflowType:   WorkflowTypeDesign,
-			wantSkipReason: SkipDesignAwaitsImplementation,
+			name:         "design is handed to the landed pass, never a run-completion candidate",
+			workflowType: WorkflowTypeDesign,
 		},
 		{
 			name:            "explore is a candidate that needs routing",
@@ -209,20 +207,11 @@ func TestPlanSweep_TypeGating(t *testing.T) {
 			plan := PlanSweep([]WorkItem{item})
 
 			if !tc.wantCandidate {
-				if len(plan.Candidates) != 0 {
-					t.Fatalf("expected no candidates, got %+v", plan.Candidates)
+				if len(plan.Candidates) != 0 || len(plan.Skipped) != 0 {
+					t.Fatalf("expected no candidates or skips, got %+v", plan)
 				}
-				if len(plan.Skipped) != 1 {
-					t.Fatalf("expected exactly 1 reported skip, got %d", len(plan.Skipped))
-				}
-				if plan.Skipped[0].Reason != tc.wantSkipReason {
-					t.Errorf("skip reason = %q, want %q", plan.Skipped[0].Reason, tc.wantSkipReason)
-				}
-				if plan.Skipped[0].Detail == "" {
-					t.Error("a reported skip must carry a human-readable detail")
-				}
-				if plan.Skipped[0].RunID != "run-001" {
-					t.Errorf("skip RunID = %q, want run-001", plan.Skipped[0].RunID)
+				if len(plan.Designs) != 1 || plan.Designs[0].RunID != "run-001" || plan.Designs[0].Reason != EvidenceLandedImplementation {
+					t.Fatalf("expected the design handed to the landed pass with its run, got %+v", plan.Designs)
 				}
 				return
 			}
