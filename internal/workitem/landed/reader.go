@@ -68,6 +68,10 @@ func LandedRefs(ctx context.Context, repo, campaignID string) (string, map[strin
 	return defaultRef, refs, err
 }
 
+// ErrNotCheckout marks a project directory that is not the root of its own
+// checkout, such as an uninitialized submodule.
+var ErrNotCheckout = camperrors.New("not a git checkout")
+
 // requireCheckout refuses a directory that is not the root of its own
 // checkout. In an uninitialized submodule or a plain directory, git walks up
 // and answers from the enclosing camp repository, whose own tagged commits
@@ -78,7 +82,7 @@ func requireCheckout(ctx context.Context, abs, label string) error {
 		return camperrors.Wrapf(err, "check %s is a git checkout", label)
 	}
 	if !ok {
-		return camperrors.New("not a git checkout")
+		return ErrNotCheckout
 	}
 	return nil
 }

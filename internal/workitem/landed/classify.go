@@ -1,6 +1,7 @@
 package landed
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -84,7 +85,7 @@ func classifyWorktree(in Input, l links.Link) Scope {
 	s := Scope{Link: l, Repo: repo}
 	facts, why, ok := repoFacts(in, repo)
 	if !ok {
-		s.Unread = true
+		s.NotCheckout = errors.Is(facts.Err, ErrNotCheckout)
 		return withState(s, ScopeUnknown, why)
 	}
 	path := CleanPath(l.Scope.Path)
@@ -152,7 +153,7 @@ func classifyProject(in Input, l links.Link, scopes []Scope) Scope {
 	s := Scope{Link: l, Repo: repo}
 	facts, why, ok := repoFacts(in, repo)
 	if !ok {
-		s.Unread = true
+		s.NotCheckout = errors.Is(facts.Err, ErrNotCheckout)
 		return withState(s, ScopeUnknown, why)
 	}
 	if ref, branches, found := matchUnlanded(in.Aliases, facts.Unlanded); found {

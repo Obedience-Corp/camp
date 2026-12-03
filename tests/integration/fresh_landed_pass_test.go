@@ -418,3 +418,31 @@ test -z "$(ls -A projects/test-project)"
 	assert.NotContains(t, report, "is implemented", report)
 	assert.NotContains(t, report, "projects/test-project projects/test-project", report)
 }
+
+// A real checkout whose default branch cannot be found is not the same as a
+// directory with nothing to read: finished work there must stay visible as
+// held, with the reason and the promote command.
+func TestIntegration_WorkitemSweep_CheckoutWithoutDefaultRefIsHeld(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "landed-trunk")
+	createSweepWorkitem(t, tc, campaignPath, "design", "spec")
+	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--project", "test-project")
+	require.NoError(t, err, "link: %s", out)
+	commitFixture(t, tc, campaignPath)
+	ref := workitemRef(t, tc, campaignPath+"/workflow/design/spec")
+	landTaggedCommit(t, tc, projectDir, ref, "spec-work")
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+git -C %[1]s branch -q -m main trunk
+git -C %[1]s update-ref -d refs/remotes/origin/HEAD || true
+git -C %[1]s update-ref -d refs/remotes/origin/main
+! git -C %[1]s rev-parse -q --verify origin/main
+`, projectDir))
+
+	report, err := tc.RunCampInDir(campaignPath, "workitem", "sweep", "--dry-run")
+	require.NoError(t, err, report)
+	t.Logf("dry run:\n%s", report)
+	assert.Contains(t, report, "design-spec-fixed held: projects/test-project no default branch ref", report)
+	assert.Contains(t, report, "camp workitem promote design-spec-fixed --target completed", report)
+}

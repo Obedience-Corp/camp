@@ -120,8 +120,8 @@ func completedRunID(item wkitem.WorkItem) string {
 
 // landedOutcomeFor applies the outcome table: settled asks unless declined at
 // the same evidence, open is listed only once something has landed, unknown
-// is listed unless its only cause is a repository that could not be read
-// with nothing landed, and an unlinked design is listed only after its run.
+// is listed unless its only cause is a project directory that is not a
+// checkout with nothing landed, and an unlinked design is listed only after its run.
 func landedOutcomeFor(item wkitem.WorkItem, v landed.Verdict) landedOutcome {
 	switch v.State {
 	case landed.VerdictSettled:
@@ -130,7 +130,7 @@ func landedOutcomeFor(item wkitem.WorkItem, v landed.Verdict) landedOutcome {
 		}
 		return landedAsk
 	case landed.VerdictOpen, landed.VerdictUnknown:
-		if v.HasSettled() || (v.State == landed.VerdictUnknown && !v.OnlyUnread()) {
+		if v.HasSettled() || (v.State == landed.VerdictUnknown && !v.OnlyNotCheckout()) {
 			return landedHeld
 		}
 		if item.WorkflowType == wkitem.WorkflowTypeDesign && completedRunID(item) != "" {

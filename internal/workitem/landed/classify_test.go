@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	camperrors "github.com/Obedience-Corp/camp/internal/errors"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
 )
 
@@ -458,5 +459,34 @@ func TestClassify_EvidenceChangesWhenOlderDatedWorkLandsInAnotherRepo(t *testing
 	}
 	if before.Evidence == after.Evidence {
 		t.Errorf("evidence %q did not change when repo b gained older-dated work", before.Evidence)
+	}
+}
+
+// Only a directory that is not a checkout is marked as such; any other read
+// failure, such as a missing default ref, stays an ordinary unknown.
+func TestClassify_OnlyNotCheckoutErrorsAreMarked(t *testing.T) {
+	ls := []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)}
+	for _, tt := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"not a checkout", ErrNotCheckout, true},
+		{"wrapped not a checkout", camperrors.Wrap(ErrNotCheckout, "read"), true},
+		{"no default branch ref", errors.New("no default branch ref"), false},
+		{"timeout", errors.New("git read timed out after 5s"), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			v := Classify(Input{Aliases: aliases(), Links: ls, Facts: map[string]RepoFacts{sdkRepo: {Err: tt.err}}})
+			if v.State != VerdictUnknown || len(v.Scopes) != 1 {
+				t.Fatalf("verdict = %+v", v)
+			}
+			if got := v.Scopes[0].NotCheckout; got != tt.want {
+				t.Errorf("NotCheckout = %v, want %v", got, tt.want)
+			}
+			if got := v.OnlyNotCheckout(); got != tt.want {
+				t.Errorf("OnlyNotCheckout = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

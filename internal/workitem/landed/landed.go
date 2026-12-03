@@ -64,9 +64,9 @@ type Scope struct {
 	State    ScopeState
 	Reason   string
 	Evidence Evidence
-	// Unread marks an unknown scope whose repository could not be read at
-	// all, such as an uninitialized submodule or a git timeout.
-	Unread bool
+	// NotCheckout marks an unknown scope whose repository directory is not a
+	// checkout at all, such as an uninitialized submodule.
+	NotCheckout bool
 }
 
 type Verdict struct {
@@ -89,12 +89,12 @@ func (v Verdict) HasSettled() bool {
 	return len(v.ScopesIn(ScopeSettled)) > 0
 }
 
-// OnlyUnread reports an unknown verdict whose every unknown scope comes from
-// a repository that could not be read: there is no evidence either way.
-func (v Verdict) OnlyUnread() bool {
+// OnlyNotCheckout reports an unknown verdict whose every unknown scope is a
+// project directory that is not a checkout: there is nothing to read.
+func (v Verdict) OnlyNotCheckout() bool {
 	unknown := v.ScopesIn(ScopeUnknown)
 	for _, s := range unknown {
-		if !s.Unread {
+		if !s.NotCheckout {
 			return false
 		}
 	}
