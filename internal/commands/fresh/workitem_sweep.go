@@ -10,26 +10,29 @@ import (
 	"github.com/Obedience-Corp/camp/internal/ui"
 )
 
-// runCampaignWorkitemSweep runs the tier-1 workitem sweep exactly once per camp
-// fresh invocation, at the campaign root. It is called from the top-level fresh
-// handlers (single-project RunE and runFreshBatch), never from executeFresh,
-// which stays project-scoped: the sweep operates on workflow/<type>/ at the
-// campaign root and has nothing to do with any one project's prune result.
+// runCampaignWorkitemSweep runs the tier-1 workitem sweep and the landed pass
+// exactly once per camp fresh invocation, at the campaign root, after every
+// project cycle has recorded its merge facts. It is called from the top-level
+// fresh handlers (single-project RunE and runFreshBatch), never from
+// executeFresh, so an item is asked about once however many of its branches
+// were pruned.
 //
-// It honors completed_runs: "off" does no discovery; "report" prints the
-// read-only banner and reasons; "prompt" (default) asks per item on a TTY and
-// reports on a non-TTY; "sweep" promotes automatically. A dry-run fresh
-// downgrades to "report". A sweep failure is reported and never fails the
-// fresh run, hence this returns nothing.
+// completed_runs drives tier 1 ("off" skips it); merged_workitems drives the
+// landed pass ("off" reads no git). A dry-run fresh downgrades both to report.
+// A failure is reported and never fails the fresh run, hence no return value.
 func runCampaignWorkitemSweep(ctx context.Context, cfg *config.FreshConfig, dryRun bool) {
-	mode := cfg.ResolveFreshCompletedRuns()
-	if mode == "off" {
-		return
-	}
+	runs, landed := cfg.ResolveFreshCompletedRuns(), cfg.ResolveFreshMergedWorkitems()
 	if dryRun {
-		mode = workitem.FreshSweepModeReport
+		runs, landed = reportUnlessOff(runs), reportUnlessOff(landed)
 	}
-	if err := workitem.RunFreshSweep(ctx, os.Stdout, mode); err != nil {
+	if err := workitem.RunFreshSweep(ctx, os.Stdout, runs, landed); err != nil {
 		fmt.Fprintf(os.Stderr, "%s workitem sweep reported an issue (fresh continues): %v\n", ui.WarningIcon(), err)
 	}
+}
+
+func reportUnlessOff(mode string) string {
+	if mode == workitem.FreshSweepModeOff {
+		return mode
+	}
+	return workitem.FreshSweepModeReport
 }

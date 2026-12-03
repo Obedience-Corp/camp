@@ -85,6 +85,9 @@ func promoteMergedIntent(ctx context.Context, cmd *cobra.Command, cfg *config.Ca
 }
 
 func mergedIntentPromoteReason(evidence string) string {
+	if evidence == wkitem.EvidenceLandedImplementation {
+		return landedIntentReason
+	}
 	if evidence == wkitem.EvidenceMergedBranch {
 		return "merged branch or workitem-tagged commits"
 	}

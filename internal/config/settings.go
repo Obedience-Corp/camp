@@ -218,10 +218,11 @@ type FreshConfig struct {
 	// Campaign-root scoped (workitems live at the root, not per project), so
 	// there is no per-project override, the same shape as Prune.
 	CompletedRuns string `yaml:"completed_runs,omitempty"`
-	// MergedWorkitems controls the tier-2 merged-branch backstop run per project
-	// in camp fresh: "prompt" asks on a TTY (reports otherwise), "report" prints
-	// the exact promote commands, "off" does nothing. Inference-tier evidence
-	// never auto-promotes. Global only, same shape as CompletedRuns.
+	// MergedWorkitems controls the landed pass camp fresh runs once after tier
+	// 1: "prompt" asks on a TTY (reports otherwise), "report" prints the exact
+	// promote commands, "off" reads no git. Inference-tier evidence never
+	// auto-promotes. Prune's merge facts are recorded regardless. Global only,
+	// same shape as CompletedRuns.
 	MergedWorkitems string `yaml:"merged_workitems,omitempty"`
 	// FollowUp lists command workflow steps run, in order, after a successful
 	// sync/prune/branch cycle. A project override in Projects replaces this

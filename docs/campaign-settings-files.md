@@ -312,7 +312,7 @@ What a completed run entitles a workitem to depends on its type:
 | --- | --- |
 | `bug`, `chore`, `feature`, custom | The loop was the work: promoted to the local `dungeon/completed`. |
 | `explore`, `research` | Findings exist and need a home: the prompt offers `docs/<subdir>`, completed, someday, archive, or keep working. Never moved automatically. |
-| `design` | Never promoted here. A design is done when it is implemented, so it waits for a merged branch (`merged_workitems`) or a completed festival. |
+| `design` | Never promoted on its run alone. A design is done when its run completed and its linked work has landed, which the landed pass (`merged_workitems`) checks. |
 
 Two guards apply in every mode and are always reported with their reason:
 
@@ -324,14 +324,36 @@ Two guards apply in every mode and are always reported with their reason:
   out from under whoever holds it. In `prompt` mode the links appear in the
   question instead, and accepting releases them in the same commit as the move.
 
-`merged_workitems` is the tier-2 backstop, run per project: a workitem whose
-branch merged is inferred evidence, so it never promotes on its own. `prompt`
-asks on a TTY and reports otherwise, `report` prints the exact promote command,
-`off` skips it.
+`merged_workitems` controls the landed pass, which runs once per `camp fresh`
+after tier 1, and after `camp workitem sweep`. It reads local git only (it never
+fetches) for every active workitem with `role: primary` links. Each linked
+project or worktree is settled when its work is on the default branch: WI-
+tagged commits there (including squash bodies that list them), a worktree
+branch that is an ancestor of it, or a merge recorded at prune. When every
+primary link is settled the item is inferred done, which never promotes on its
+own: `prompt` asks on a TTY and reports otherwise, `report` prints the exact
+promote command, `off` reads no git at all.
 
-`camp workitem sweep` performs the same tier-1 work outside a fresh cycle. It
-promotes automatically by default (which is what a script wants) and takes
-`--prompt` to ask instead.
+- Skip remembers the evidence in `completion_reviewed_evidence` (the
+  `.workitem` marker, or the intent's frontmatter). The item is asked about
+  again only when newer work lands.
+- An item with some links settled and others open is listed as held, with the
+  reason and the command to promote it anyway. An item with nothing landed is
+  ordinary work in progress and is not listed.
+- A design whose run completed with no primary link is listed with
+  `link a project or promote`.
+- Items with an active run, or whose latest run did not complete, are skipped;
+  so is `completion_policy: recurring`.
+
+Prune records every merged branch it deletes on the worktree link for that
+branch, as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
+`merged_workitems` says. Recording a fact is not a decision; `camp fresh` prints
+`recorded merge of <branch> on link <id>`, and `--dry-run` writes nothing.
+
+`camp workitem sweep` performs the same tier-1 work and landed pass outside a
+fresh cycle. It promotes completed runs automatically by default (which is what
+a script wants) and takes `--prompt` to ask instead; landed items are only
+listed unless `--prompt` asks about them. `--json` adds them under `landed`.
 
 Branch resolution order:
 

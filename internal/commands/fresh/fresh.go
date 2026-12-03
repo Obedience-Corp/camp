@@ -33,7 +33,6 @@ type freshOptions struct {
 	followUps          []config.FollowUpConfig
 	dryRun             bool
 	campRoot           string
-	mergedWorkitems    string
 	cleanupStack       bool
 	allowDefaultTarget bool
 	// holdSummary, when set, receives the closing line instead of printing it.

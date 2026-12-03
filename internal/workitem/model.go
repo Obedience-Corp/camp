@@ -64,8 +64,9 @@ type WorkItem struct {
 // CompletionState is emitted only when a workitem carries a non-default
 // completion decision. Policy is normalized to review or recurring.
 type CompletionState struct {
-	Policy        CompletionPolicy `json:"policy"`
-	ReviewedRunID string           `json:"reviewed_run_id,omitempty"`
+	Policy           CompletionPolicy `json:"policy"`
+	ReviewedRunID    string           `json:"reviewed_run_id,omitempty"`
+	ReviewedEvidence string           `json:"reviewed_evidence,omitempty"`
 }
 
 // ProjectLink is a project a workitem reaches through links.yaml rather than

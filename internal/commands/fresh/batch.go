@@ -162,7 +162,6 @@ func runFreshBatch(ctx context.Context, cfg *config.FreshConfig, targets []fresh
 			followUps:          followUps,
 			dryRun:             flags.dryRun,
 			campRoot:           batchCampRoot,
-			mergedWorkitems:    cfg.ResolveFreshMergedWorkitems(),
 			cleanupStack:       flags.cleanupStack,
 			allowDefaultTarget: flags.allowDefaultTarget,
 		})

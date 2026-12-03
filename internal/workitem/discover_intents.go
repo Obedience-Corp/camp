@@ -73,6 +73,9 @@ func discoverIntents(ctx context.Context, campaignRoot string, resolver *paths.R
 			if i.Ref != "" {
 				item.SourceMetadata["ref"] = i.Ref
 			}
+			if i.CompletionReviewedEvidence != "" {
+				item.Completion = &CompletionState{Policy: CompletionPolicyReview, ReviewedEvidence: i.CompletionReviewedEvidence}
+			}
 			item.SortTimestamp = DeriveSortTimestamp(item.UpdatedAt, item.CreatedAt)
 			item.Summary = extractSummary(i.Content, 200)
 			items = append(items, item)

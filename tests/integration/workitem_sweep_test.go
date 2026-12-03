@@ -54,6 +54,15 @@ type sweepResult struct {
 	Items         []sweepResultItem   `json:"items"`
 	Skipped       []sweepSkipItem     `json:"skipped"`
 	ReleasedLinks []sweepReleasedLink `json:"released_links"`
+	Landed        []sweepLandedItem   `json:"landed"`
+}
+
+// sweepLandedItem mirrors one entry of the additive "landed" field.
+type sweepLandedItem struct {
+	ID       string `json:"id"`
+	Verdict  string `json:"verdict"`
+	Evidence string `json:"evidence"`
+	Promote  string `json:"promote"`
 }
 
 // stampCompletedRun writes the REAL post-completion .workflow/ shape fest
@@ -416,8 +425,8 @@ func TestIntegration_WorkitemSweep_SkipsFreshlyWrittenDirectory(t *testing.T) {
 }
 
 // Scenario 9: a design with a completed run is never moved by run-completion
-// evidence. A design is done when it is implemented, so the report says what
-// evidence would promote it instead of burying the specification.
+// evidence. A design is done when it is implemented; with no linked project
+// there is nothing to check, so the report says to link one or promote.
 func TestIntegration_WorkitemSweep_DesignIsNeverPromotedByRunCompletion(t *testing.T) {
 	tc := GetSharedContainer(t)
 	path := setupDungeonCampaign(t, tc, "sweep-design-hold")
@@ -430,8 +439,9 @@ func TestIntegration_WorkitemSweep_DesignIsNeverPromotedByRunCompletion(t *testi
 	assert.Equal(t, 0, res.Candidates, "a design is not a sweep candidate: %+v", res)
 	assert.Equal(t, 0, res.Swept)
 	require.Len(t, res.Skipped, 1, "the design must be reported, not silently ignored: %+v", res)
-	assert.Equal(t, "design_awaits_implementation", res.Skipped[0].Reason)
-	assert.Contains(t, res.Skipped[0].Detail, "implementation evidence")
+	assert.Equal(t, "design_unlinked", res.Skipped[0].Reason)
+	assert.Contains(t, res.Skipped[0].Detail, "link a project or promote")
+	assert.Empty(t, res.Landed, "an unlinked design is a reported non-move, not landed evidence")
 
 	stays, err := tc.CheckDirExists(path + "/workflow/design/spec-item")
 	require.NoError(t, err)
