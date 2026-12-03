@@ -360,10 +360,14 @@ Prune records a merged branch it deletes on the worktree link for that branch,
 as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
 `merged_workitems` says, when the deletion proves work merged: a squash or
 patch-id match, a merged pull request head, the item's tagged commits on the
-default branch, a merge commit on the default branch whose side parent is the
-branch tip, or a tip that arrived with this run's pull. A branch that is only
-an ancestor of the default branch (for example one that never had a commit)
-records nothing. The fact counts only once the worktree is gone, and not while
+default branch, a tip that arrived with this run's pull, or a tip committed
+at or after the link was created (whole seconds, so a commit in the link's
+second counts) that reached the default branch through a merge rather than on
+its first-parent chain. A branch that is only an ancestor of the default
+branch (for example one that never had a commit) records nothing, and neither
+does a worktree linked after its untagged commits or an untagged local
+fast-forward merge: those are held as unknown with the command to promote
+them. The fact counts only once the worktree is gone, and not while
 the branch, locally or on `origin`, still holds commits off the default
 branch. Recording a fact is not a decision; `camp fresh` prints
 `recorded merge of <branch> on link <id>`, and `--dry-run` writes nothing.

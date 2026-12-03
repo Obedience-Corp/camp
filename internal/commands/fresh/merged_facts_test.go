@@ -192,13 +192,37 @@ func TestProveMerges_HistoryProvesUntaggedWork(t *testing.T) {
 		{link: wtLink("merged", "p1"), branch: "no-ff"},
 		{link: wtLink("idle", "p2"), branch: "untouched"},
 	}
-	proof := mergeProof{history: func(b string) bool { return b == "no-ff" }}
+	proof := mergeProof{history: func(m prunedLinkMerge) bool { return m.branch == "no-ff" }}
 	proven, unproven := proveMerges(pending, proof)
 	if got := matchedIDs(proven); len(got) != 1 || got["merged"] == "" {
 		t.Errorf("proven = %v, want only the history-proven branch", got)
 	}
 	if len(unproven) != 1 || unproven[0].branch != "untouched" {
 		t.Errorf("unproven = %+v, want the untouched branch", unproven)
+	}
+}
+
+func TestCommittedSinceLink(t *testing.T) {
+	linked := time.Date(2026, 12, 3, 5, 20, 32, 0, time.UTC)
+	tests := []struct {
+		name      string
+		committed time.Time
+		linked    time.Time
+		want      bool
+	}{
+		{"committed after the link", linked.Add(time.Minute), linked, true},
+		{"committed in the link's second", linked, linked.Add(400 * time.Millisecond), true},
+		{"committed before the link", linked.Add(-time.Second), linked, false},
+		{"untouched branch at an hour-old tip", linked.Add(-time.Hour), linked, false},
+		{"no link time", linked, time.Time{}, false},
+		{"no commit time", time.Time{}, linked, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := committedSinceLink(branchTip{SHA: "abc", Committed: tt.committed}, tt.linked); got != tt.want {
+				t.Errorf("committedSinceLink = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

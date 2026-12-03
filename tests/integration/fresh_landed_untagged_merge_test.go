@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +30,8 @@ git -C %[1]s merge -q --no-ff -m 'merge %[2]s' %[2]s
 
 // The festival-app desktop e2e shape: plain-directory worktree links, designs
 // with no workflow run, untagged commits, --no-ff merges pushed before a
-// dry-run fresh and then a real one. The merge commits are the proof.
+// dry-run fresh and then a real one. Each branch was committed after its link
+// was created, which is the proof.
 func TestIntegration_FreshLanded_UntaggedNoFFMergePrompts(t *testing.T) {
 	skipIfShort(t)
 	tc := GetSharedContainer(t)
@@ -169,4 +171,87 @@ git -C %[1]s push -q origin main
 	require.NoError(t, err, "fresh: %s", output)
 	assert.Contains(t, output, "recorded merge of fftag on link", output)
 	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: fftag")
+}
+
+// An untagged fast-forward merged locally puts the tip on main's first-parent
+// chain, where an untouched branch would also sit, and the pull brings
+// nothing: no proof, so the item is held with its promote command.
+func TestIntegration_FreshMergeFact_UntaggedLocalFastForwardIsHeld(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "mergefact-ff-local")
+	createBackstopWorkitem(t, tc, campaignPath, "ffplain")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-ffplain", "ffplain")
+	commitFixture(t, tc, campaignPath)
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+git -C %[1]s checkout -q -b ffplain
+printf 'ff\n' > %[1]s/ffplain.txt
+git -C %[1]s add .
+git -C %[1]s commit -q -m 'untagged ff work'
+git -C %[1]s checkout -q main
+git -C %[1]s merge -q --ff-only ffplain
+git -C %[1]s push -q origin main
+`, projectDir))
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "no merge recorded for ffplain on link", output)
+	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:")
+	assert.Contains(t, output, "design-ffplain held: projects/worktrees/test-project/ffplain directory is not a checkout of projects/test-project", output)
+	assert.Contains(t, output, "promote anyway: camp workitem promote design-ffplain --target completed", output)
+}
+
+// mergeHourOld commits untagged work on branch dated an hour ago, merges it
+// --no-ff into main, and pushes, all before any link exists for it.
+func mergeHourOld(t *testing.T, tc *TestContainer, projectDir, branch string) {
+	t.Helper()
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+export GIT_AUTHOR_DATE='%[3]s' GIT_COMMITTER_DATE='%[3]s'
+git -C %[1]s checkout -q -b %[2]s
+printf 'old work\n' > %[1]s/%[2]s.txt
+git -C %[1]s add .
+git -C %[1]s commit -q -m 'work on %[2]s'
+git -C %[1]s checkout -q main
+git -C %[1]s merge -q --no-ff -m 'merge %[2]s' %[2]s
+git -C %[1]s push -q origin main
+`, projectDir, branch, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)))
+}
+
+// A branch cut at another merged branch's tip has no commits of its own; its
+// tip predates the link made for it, so prune's deletion proves nothing.
+func TestIntegration_FreshMergeFact_UntouchedBranchAtMergedBranchTipRecordsNothing(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "mergefact-untouched-tip")
+	mergeHourOld(t, tc, projectDir, "feat-a")
+	tc.Shell(t, "git -C "+projectDir+" branch idle feat-a")
+	createBackstopWorkitem(t, tc, campaignPath, "idle")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-idle", "idle")
+	commitFixture(t, tc, campaignPath)
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "no merge recorded for idle on link", output)
+	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:", "an untouched branch must not settle its link")
+}
+
+// Work committed and merged before its worktree was linked: no date, tag, pull,
+// or equivalence proof, so no fact, and the item is held with its promote command.
+func TestIntegration_FreshMergeFact_LinkedAfterCommitsRecordsNothing(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "mergefact-linked-late")
+	mergeHourOld(t, tc, projectDir, "late")
+	createBackstopWorkitem(t, tc, campaignPath, "late")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-late", "late")
+	commitFixture(t, tc, campaignPath)
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "no merge recorded for late on link", output)
+	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:", "work linked after its commits must not settle its link")
+	assert.Contains(t, output, "design-late held: projects/worktrees/test-project/late directory is not a checkout of projects/test-project", output)
+	assert.Contains(t, output, "promote anyway: camp workitem promote design-late --target completed", output)
 }

@@ -165,7 +165,8 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		// Record branch → worktree path before prune deletes the branch and
 		// detaches/removes the worktree, so merge facts land on the right link.
 		campRoot := campaignRootFor(ctx, opts)
-		var branchPaths, branchTips map[string]string
+		var branchPaths map[string]string
+		var branchTips map[string]branchTip
 		var branchPathsErr error
 		if campRoot != "" {
 			branchPaths, branchPathsErr = listWorktreeBranchPaths(ctx, campRoot, path)

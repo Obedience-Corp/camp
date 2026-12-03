@@ -106,12 +106,12 @@ func mergeEquivalentBranches(results []prune.Result) map[string]bool {
 }
 
 // mergeProof is the evidence a pruned branch's merge can rest on. history,
-// when set, reports git-graph proof for a branch: see mergedByHistory.
+// when set, reports graph and date proof for a match: see mergedByHistory.
 type mergeProof struct {
 	equivalent map[string]bool
 	landedRefs map[string]landed.LandedRef
 	refOf      func(links.Link) string
-	history    func(branch string) bool
+	history    func(prunedLinkMerge) bool
 }
 
 // proveMerges keeps a match only when the deletion proves work merged: prune
@@ -138,7 +138,7 @@ func (p mergeProof) proves(m prunedLinkMerge) bool {
 			return true
 		}
 	}
-	return p.history != nil && p.history(m.branch)
+	return p.history != nil && p.history(m)
 }
 
 // prunedLinkMerge is one worktree link row whose branch prune just deleted.

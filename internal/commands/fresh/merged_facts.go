@@ -44,7 +44,7 @@ type pruneMerge struct {
 	equivalent        map[string]bool
 	branchPaths       map[string]string
 	branchPathsErr    error
-	tips              map[string]string
+	tips              map[string]branchTip
 	prePull           []string
 	postRef           string
 	dryRun            bool
@@ -100,8 +100,8 @@ func provenMerges(ctx context.Context, out io.Writer, pm pruneMerge, campaignID 
 	proof := mergeProof{
 		equivalent: pm.equivalent,
 		refOf:      func(l links.Link) string { return linkWorkitemRef(ctx, pm.root, l) },
-		history: func(branch string) bool {
-			return mergedByHistory(ctx, pm.projectPath, pm.tips[branch], pm.prePull, pm.postRef)
+		history: func(m prunedLinkMerge) bool {
+			return mergedByHistory(ctx, pm.projectPath, pm.tips[m.branch], m.link.CreatedAt, pm.prePull, pm.postRef)
 		},
 	}
 	defaultRef := "the default branch"
@@ -121,7 +121,7 @@ func provenMerges(ctx context.Context, out io.Writer, pm pruneMerge, campaignID 
 	}
 	proven, unproven := proveMerges(pending, proof)
 	for _, m := range unproven {
-		_, _ = fmt.Fprintf(out, "  no merge recorded for %s on link %s: no merge commit, pulled commits, or workitem-tagged commits show its own work on %s\n", m.branch, m.link.ID, defaultRef)
+		_, _ = fmt.Fprintf(out, "  no merge recorded for %s on link %s: no commits made since the link, pulled commits, or workitem-tagged commits show its own work on %s\n", m.branch, m.link.ID, defaultRef)
 	}
 	return proven
 }
