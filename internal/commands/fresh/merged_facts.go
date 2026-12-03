@@ -36,8 +36,8 @@ func campaignRootFor(ctx context.Context, opts freshOptions) string {
 // pruneMerge is what prune observed. equivalent names the deletions proven by
 // squash or patch-id equivalence or a merged pull request head; the rest were
 // ancestors of the base, which alone does not prove any work was merged.
-// tips are the branch tips before prune, prePull the default before the
-// fetch, and postRef the base prune measured against.
+// tips are the branch tips before prune, prePull the local and origin
+// default before the fetch, and postRef the base prune measured against.
 type pruneMerge struct {
 	root, projectPath string
 	deleted           []string
@@ -45,7 +45,8 @@ type pruneMerge struct {
 	branchPaths       map[string]string
 	branchPathsErr    error
 	tips              map[string]string
-	prePull, postRef  string
+	prePull           []string
+	postRef           string
 	dryRun            bool
 }
 

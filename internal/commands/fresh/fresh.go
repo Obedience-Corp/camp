@@ -115,9 +115,13 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		freshRow("Checkout "+defaultBranch, "done", ui.StatusSuccess)
 	}
 
-	// The default before this run's pull: a pruned branch whose tip arrives
-	// with the pull was merged now, which proves its work without a tag.
-	prePullSHA := commitSHA(ctx, path, syncState.baseRef)
+	// The default, local and remote-tracking, before this run's fetch: a
+	// pruned branch whose tip was on neither and arrives with the pull was
+	// merged now, which proves its work without a tag.
+	prePull := []string{
+		commitSHA(ctx, path, syncState.defaultBranch),
+		commitSHA(ctx, path, "origin/"+syncState.defaultBranch),
+	}
 
 	// Step 2: Fetch once, then either sync detached at origin/<default> or
 	// reconcile the checked-out local default branch. When local commits exist,
@@ -242,7 +246,7 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 			root: campRoot, projectPath: path, deleted: deletedNames,
 			equivalent:  mergeEquivalentBranches(pr.Results),
 			branchPaths: branchPaths, branchPathsErr: branchPathsErr,
-			tips: branchTips, prePull: prePullSHA, postRef: pruneOpts.BaseRef,
+			tips: branchTips, prePull: prePull, postRef: pruneOpts.BaseRef,
 			dryRun: opts.dryRun,
 		})
 	}

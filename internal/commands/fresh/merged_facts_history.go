@@ -35,24 +35,39 @@ func commitSHA(ctx context.Context, repo, ref string) string {
 
 // mergedByHistory proves from the graph that a branch's own commits reached
 // the default ref, with no tag needed. Either the tip arrived in this run's
-// pull (not an ancestor of the pre-pull default, an ancestor after it), or a
-// merge commit on the default's first-parent history names the tip as a side
-// parent; `git merge` of a branch with no commits of its own makes no merge
-// commit. A tip that was already on the default proves nothing. Any git error
-// leaves the merge unproven.
-func mergedByHistory(ctx context.Context, repo, tip, prePull, postRef string) bool {
+// pull (on neither the local nor the origin default before the fetch, on the
+// default after it), or a merge commit on the default's first-parent history
+// names the tip as a side parent; `git merge` of a branch with no commits of
+// its own makes no merge commit. A tip that was already on either default, or
+// already fetched, proves nothing. Any git error leaves the merge unproven.
+func mergedByHistory(ctx context.Context, repo, tip string, prePull []string, postRef string) bool {
 	if tip == "" || postRef == "" {
 		return false
 	}
 	if after, err := git.IsAncestor(ctx, repo, tip, postRef); err != nil || !after {
 		return false
 	}
-	if prePull != "" {
-		if before, err := git.IsAncestor(ctx, repo, tip, prePull); err == nil && !before {
-			return true
-		}
+	if arrivedWithPull(ctx, repo, tip, prePull) {
+		return true
 	}
 	return mergedAsSideParent(ctx, repo, tip, postRef)
+}
+
+// arrivedWithPull: the tip was an ancestor of none of the pre-fetch default
+// refs. With no pre-fetch ref resolved there is no baseline, so no proof.
+func arrivedWithPull(ctx context.Context, repo, tip string, prePull []string) bool {
+	baseline := false
+	for _, ref := range prePull {
+		if ref == "" {
+			continue
+		}
+		before, err := git.IsAncestor(ctx, repo, tip, ref)
+		if err != nil || before {
+			return false
+		}
+		baseline = true
+	}
+	return baseline
 }
 
 // mergedAsSideParent walks only the first-parent merges not reachable from

@@ -242,6 +242,9 @@ func TestGitReader_PushedBranchWithoutLocalRefIsUnlanded(t *testing.T) {
 	if got := facts.Unlanded[tagPushed]; !reflect.DeepEqual(got, []string{"origin/pushed-only"}) {
 		t.Errorf("unlanded = %v, want [origin/pushed-only]", got)
 	}
+	if !facts.Unmerged["origin/pushed-only"] || facts.Unmerged["origin/main"] {
+		t.Errorf("unmerged = %v, want origin/pushed-only and not origin/main", facts.Unmerged)
+	}
 	for ref, branches := range facts.Unlanded {
 		for _, b := range branches {
 			if b == "origin/HEAD" || b == "origin/main" {

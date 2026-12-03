@@ -89,6 +89,36 @@ git -C "$other" push -q origin main
 	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:", "an untouched branch must not settle its link")
 }
 
+// Local main is behind an already-fetched origin/main, and an untouched
+// branch is cut from origin/main: it is new to local main but was already
+// fetched, so the pull did not bring it and proves nothing.
+func TestIntegration_FreshMergeFact_UntouchedBranchFromFetchedOriginRecordsNothing(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, bareDir := setupFreshCampaignWithSubmodule(t, tc, "mergefact-untouched-fetched")
+	createBackstopWorkitem(t, tc, campaignPath, "idle")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-idle", "idle")
+	commitFixture(t, tc, campaignPath)
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+other=$(mktemp -d)
+git clone -q %[2]s "$other"
+git -C "$other" config user.email other@test.com
+git -C "$other" config user.name Other
+printf 'unrelated\n' > "$other/unrelated.txt"
+git -C "$other" add .
+git -C "$other" commit -q -m 'unrelated work'
+git -C "$other" push -q origin main
+git -C %[1]s fetch -q origin
+git -C %[1]s branch idle origin/main
+`, projectDir, bareDir))
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "no merge recorded for idle on link", output)
+	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:", "an already-fetched untouched branch must not settle its link")
+}
+
 // A fast-forward merge pulled by this fresh: the tip was not on the default
 // before the pull and is after it, with no merge commit and no tag.
 func TestIntegration_FreshMergeFact_FastForwardPulledRecords(t *testing.T) {
@@ -112,4 +142,31 @@ git -C %[1]s push -q %[2]s ffwork:main
 	require.NoError(t, err, "fresh: %s", output)
 	assert.Contains(t, output, "recorded merge of ffwork on link", output)
 	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: ffwork")
+}
+
+// A local fast-forward merge leaves no merge commit and was on the default
+// before fresh ran, so the workitem's tag on the default is the only proof.
+func TestIntegration_FreshMergeFact_LocalFastForwardRecordsOnTagAlone(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "mergefact-ff-tag")
+	createBackstopWorkitem(t, tc, campaignPath, "fftag")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-fftag", "fftag")
+	commitFixture(t, tc, campaignPath)
+	ref := workitemRef(t, tc, campaignPath+"/workflow/design/fftag")
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+git -C %[1]s checkout -q -b fftag
+printf 'ff\n' > %[1]s/fftag.txt
+git -C %[1]s add .
+git -C %[1]s commit -q -m '[obey-campaign:%[3]s-%[2]s] tagged ff work'
+git -C %[1]s checkout -q main
+git -C %[1]s merge -q --ff-only fftag
+git -C %[1]s push -q origin main
+`, projectDir, ref, campTagID(t, tc, campaignPath)))
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "recorded merge of fftag on link", output)
+	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: fftag")
 }
