@@ -130,7 +130,10 @@ default branch, a merged worktree branch, or a merge camp fresh recorded at
 prune), the item is listed with its promote command, or asked about with
 --prompt. Skip remembers the evidence and asks again only when newer work lands.
 An item with something landed and something still open is listed as held, with
-the reason. merged_workitems in fresh.yaml set to off turns the landed pass off.
+the reason. A design whose run completed with nothing landed is reported as
+awaiting implementation. Only items with a primary link (camp workitem link) are
+checked: tagged commits alone do not say which repositories hold an item's work.
+merged_workitems in fresh.yaml set to off turns the landed pass off.
 Festivals are excluded, and intents only take part in the landed pass.
 
 Each item moves independently: a failure on one (dirty git state, a path

@@ -233,6 +233,7 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 
 		recordPrunedMerges(ctx, os.Stdout, pruneMerge{
 			root: campRoot, projectPath: path, deleted: deletedNames,
+			equivalent:  mergeEquivalentBranches(pr.Results),
 			branchPaths: branchPaths, branchPathsErr: branchPathsErr, dryRun: opts.dryRun,
 		})
 	}

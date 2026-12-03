@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Obedience-Corp/camp/internal/prune"
+	"github.com/Obedience-Corp/camp/internal/workitem/landed"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
 )
 
@@ -158,5 +160,41 @@ func TestMergeFactsCommitTitle(t *testing.T) {
 	}
 	if sameWorkitem(two) {
 		t.Error("links of two workitems must not share one workitem tag")
+	}
+}
+
+func TestProveMerges_AncestryAloneProvesNothing(t *testing.T) {
+	refs := map[string]landed.LandedRef{"WI-aaaaaa": {SHA: "abc", Count: 2}}
+	refOf := func(l links.Link) string {
+		return map[string]string{"landed": "WI-aaaaaa", "empty": "WI-bbbbbb"}[l.ID]
+	}
+	pending := []prunedLinkMerge{
+		{link: wtLink("squashed", "p1"), branch: "squashed"},
+		{link: wtLink("landed", "p2"), branch: "tagged"},
+		{link: wtLink("empty", "p3"), branch: "never-committed"},
+		{link: wtLink("unmarked", "p4"), branch: "unmarked"},
+	}
+	proven, unproven := proveMerges(pending, map[string]bool{"squashed": true}, refs, refOf)
+	got := matchedIDs(proven)
+	if len(got) != 2 || got["squashed"] == "" || got["landed"] == "" {
+		t.Errorf("proven = %v, want squashed and landed", got)
+	}
+	if len(unproven) != 2 {
+		t.Errorf("unproven = %+v, want the empty and unmarked branches", unproven)
+	}
+	if p, _ := proveMerges(pending[2:3], nil, nil, refOf); len(p) != 0 {
+		t.Error("with no landed refs read, an ancestry deletion must not be recorded")
+	}
+}
+
+func TestMergeEquivalentBranches(t *testing.T) {
+	got := mergeEquivalentBranches([]prune.Result{
+		{Branch: "squashed", Status: prune.StatusDeleted, MergeEquivalent: true},
+		{Branch: "ancestor", Status: prune.StatusDeleted},
+		{Branch: "kept", Status: prune.StatusSkipped, MergeEquivalent: true},
+		{Branch: "preview", Status: prune.StatusWouldDelete, MergeEquivalent: true},
+	})
+	if len(got) != 2 || !got["squashed"] || !got["preview"] {
+		t.Errorf("equivalent = %v", got)
 	}
 }

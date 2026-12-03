@@ -74,6 +74,9 @@ func repoFacts(in Input, repo string) (RepoFacts, string, bool) {
 	return facts, "", true
 }
 
+// classifyWorktree proves own work by evidence: a live checkout at the link
+// path is judged by its tip and the item's tagged commits, and a recorded
+// merge fact counts only once git no longer lists that checkout.
 func classifyWorktree(in Input, l links.Link) Scope {
 	repo := RepoFor(in.Layout, l.Scope)
 	s := Scope{Link: l, Repo: repo}
@@ -81,13 +84,16 @@ func classifyWorktree(in Input, l links.Link) Scope {
 	if !ok {
 		return withState(s, ScopeUnknown, why)
 	}
+	path := CleanPath(l.Scope.Path)
+	if tip, live := facts.Worktrees[path]; live {
+		return classifyLiveWorktree(in, s, facts, tip)
+	}
+	if ref, branches, found := matchUnlanded(in.Aliases, facts.Unlanded); found {
+		return withState(s, ScopeOpen, unlandedReason(branches, ref))
+	}
 	if m := l.Merged; m != nil {
 		s.Evidence = Evidence{Key: "merged:" + l.ID + "@" + m.At.UTC().Format(time.RFC3339), At: m.At}
 		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged %s", m.Branch, m.At.UTC().Format("2006-01-02")))
-	}
-	path := CleanPath(l.Scope.Path)
-	if tip, live := facts.Worktrees[path]; live {
-		return classifyLiveWorktree(s, facts, tip)
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
 		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
@@ -99,19 +105,25 @@ func classifyWorktree(in Input, l links.Link) Scope {
 	return withState(s, ScopeUnknown, "worktree removed with no recorded merge")
 }
 
-func classifyLiveWorktree(s Scope, facts RepoFacts, tip WorktreeTip) Scope {
+// classifyLiveWorktree: an unmerged tip is open; a tip on the default branch
+// is settled only when the item's tagged commits landed and none are still
+// unmerged elsewhere, since an ancestor tip alone may be a branch with no work.
+func classifyLiveWorktree(in Input, s Scope, facts RepoFacts, tip WorktreeTip) Scope {
 	label := tip.Branch
 	if label == "" {
 		label = "detached HEAD"
 	}
-	if tip.MergedIntoDefault && tip.Unstarted {
-		return withState(s, ScopeOpen, fmt.Sprintf("branch %s has no commits yet", label))
+	if !tip.MergedIntoDefault {
+		return withState(s, ScopeOpen, fmt.Sprintf("branch %s not merged", label))
 	}
-	if tip.MergedIntoDefault {
-		s.Evidence = Evidence{Key: tip.Head, At: tip.Date}
-		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged into %s", label, facts.DefaultRef))
+	if ref, branches, found := matchUnlanded(in.Aliases, facts.Unlanded); found {
+		return withState(s, ScopeOpen, unlandedReason(branches, ref))
 	}
-	return withState(s, ScopeOpen, fmt.Sprintf("branch %s not merged", label))
+	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
+		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
+		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged into %s; %s", label, facts.DefaultRef, commitCount(landed.Count, ref)))
+	}
+	return withState(s, ScopeOpen, "no "+aliasLabel(in.Aliases)+" commits yet")
 }
 
 // classifyProject defers to the item's worktree links in the same repository:

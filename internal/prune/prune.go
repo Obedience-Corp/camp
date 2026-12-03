@@ -101,6 +101,10 @@ type Result struct {
 	// Note names what a worktree removal deletes without saving. It is also
 	// part of Detail; callers that print their own summary read it here.
 	Note string
+	// MergeEquivalent marks a branch deleted because its changes match the
+	// base (squash or patch-id equivalence, or a merged pull request head),
+	// not because its tip is an ancestor of the base.
+	MergeEquivalent bool
 }
 
 // ProjectResult holds all results for a single project.

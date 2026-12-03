@@ -340,14 +340,26 @@ promote command, `off` reads no git at all.
 - An item with some links settled and others open is listed as held, with the
   reason and the command to promote it anyway. An item with nothing landed is
   ordinary work in progress and is not listed.
+- Only items with a `role: primary` link (`camp workitem link`) are checked.
+  Tagged commits alone do not say which repositories hold an item's work, so
+  an unlinked item is not evaluated.
 - A design whose run completed with no primary link is listed with
-  `link a project or promote`.
+  `link a project or promote`; one whose linked work has not landed anywhere is
+  listed as `design_awaits_implementation` with each link's reason.
+- A live worktree is judged by its checkout: unmerged is open, and a branch
+  already on the default branch counts only once the item's tagged commits
+  landed there. Workitem-tagged commits still unmerged on a local branch or on
+  `origin` hold the item.
 - Items with an active run, or whose latest run did not complete, are skipped;
   so is `completion_policy: recurring`.
 
-Prune records every merged branch it deletes on the worktree link for that
-branch, as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
-`merged_workitems` says. Recording a fact is not a decision; `camp fresh` prints
+Prune records a merged branch it deletes on the worktree link for that branch,
+as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
+`merged_workitems` says, when the deletion proves work merged: a squash or
+patch-id match, a merged pull request head, or the item's tagged commits on the
+default branch. A branch that is only an ancestor of the default branch (for
+example one that never had a commit) records nothing. The fact counts only once
+the worktree is gone. Recording a fact is not a decision; `camp fresh` prints
 `recorded merge of <branch> on link <id>`, and `--dry-run` writes nothing.
 
 `camp workitem sweep` performs the same tier-1 work and landed pass outside a

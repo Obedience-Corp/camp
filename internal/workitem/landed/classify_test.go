@@ -43,6 +43,16 @@ func emptyFacts() RepoFacts {
 	return RepoFacts{DefaultRef: "origin/main"}
 }
 
+func withWorktree(f RepoFacts, tip WorktreeTip) RepoFacts {
+	f.Worktrees = map[string]WorktreeTip{obeyWT: tip}
+	return f
+}
+
+func withUnlanded(f RepoFacts, branch string) RepoFacts {
+	f.Unlanded = map[string][]string{testRef: {branch}}
+	return f
+}
+
 func TestClassify(t *testing.T) {
 	merged := &links.LinkMerge{At: day3, Branch: "pi-provider", Via: links.MergeViaPrune}
 	tests := []struct {
@@ -110,25 +120,54 @@ func TestClassify(t *testing.T) {
 			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
 		},
 		{
-			name:  "live worktree whose tip is an ancestor settles",
-			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
-			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
-				obeyWT: {Branch: "pi-provider", Head: "bbb", Date: day2, MergedIntoDefault: true},
-			}}},
+			name:         "live ancestor worktree with the item's tags landed settles on the landed commit",
+			links:        []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:        map[string]RepoFacts{obeyRepo: withWorktree(landedFacts("ccc", day2, 2), WorktreeTip{Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true})},
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled},
-			wantReason:   "branch pi-provider merged into origin/main",
-			wantEvidence: "bbb",
+			wantReason:   "branch pi-provider merged into origin/main; 2 WI-c698b0 commits",
+			wantEvidence: "ccc",
 		},
 		{
-			name:  "live worktree that never moved from its start point is open",
-			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
-			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
-				obeyWT: {Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true, Unstarted: true},
-			}}},
+			name:       "live ancestor worktree without the item's tags is open",
+			links:      []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:      map[string]RepoFacts{obeyRepo: withWorktree(emptyFacts(), WorktreeTip{Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true})},
 			want:       VerdictOpen,
 			wantStates: []ScopeState{ScopeOpen},
-			wantReason: "branch pi-provider has no commits yet",
+			wantReason: "no WI-c698b0 commits yet",
+		},
+		{
+			name:       "a live worktree outranks a merge fact",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withWorktree(emptyFacts(), WorktreeTip{Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true})},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "no WI-c698b0 commits yet",
+		},
+		{
+			name:       "a live unmerged worktree outranks a merge fact",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withWorktree(landedFacts("ccc", day2, 1), WorktreeTip{Branch: "pi-provider", Head: "bbb"})},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-provider not merged",
+		},
+		{
+			name:  "unlanded commits beat an ancestor tip",
+			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{obeyRepo: withUnlanded(withWorktree(landedFacts("ccc", day2, 1),
+				WorktreeTip{Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true}), "origin/pi-more")},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch origin/pi-more has unmerged WI-c698b0 commits",
+		},
+		{
+			name:       "removed worktree with unlanded commits is open even with a merge fact",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withUnlanded(emptyFacts(), "pi-more")},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-more has unmerged WI-c698b0 commits",
 		},
 		{
 			name:  "live unmerged worktree is open",

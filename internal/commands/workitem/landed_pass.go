@@ -4,10 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Obedience-Corp/camp/internal/campaign"
 	"github.com/Obedience-Corp/camp/internal/config"
 	camperrors "github.com/Obedience-Corp/camp/internal/errors"
+	"github.com/Obedience-Corp/camp/internal/project"
 	wkitem "github.com/Obedience-Corp/camp/internal/workitem"
 	"github.com/Obedience-Corp/camp/internal/workitem/landed"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
@@ -21,6 +23,8 @@ const (
 	landedAsk      landedOutcome = "ask"
 	landedHeld     landedOutcome = "held"
 	landedUnlinked landedOutcome = "unlinked"
+	// landedAwaiting is a design whose run completed with nothing landed yet.
+	landedAwaiting landedOutcome = "awaiting"
 )
 
 type landedItem struct {
@@ -125,6 +129,9 @@ func landedOutcomeFor(item wkitem.WorkItem, v landed.Verdict) landedOutcome {
 		if v.HasSettled() {
 			return landedHeld
 		}
+		if item.WorkflowType == wkitem.WorkflowTypeDesign && completedRunID(item) != "" {
+			return landedAwaiting
+		}
 	case landed.VerdictUnknown:
 		return landedHeld
 	case landed.VerdictUnlinked:
@@ -153,6 +160,7 @@ func planLandedPass(ctx context.Context, cfg *config.CampaignConfig, root string
 		itemLinks[i] = linksOfWorkitem(registry, &cands[i])
 		repos = append(repos, primaryRepos(layout, itemLinks[i])...)
 	}
+	reader = withProjectCheckouts(ctx, root, reader, repos)
 	facts, err := landed.ReadAll(ctx, reader, repos, landed.ReadOptions{Timeout: commitsPerRepoTimeout, Workers: commitsWorkerCount(len(repos))})
 	if err != nil {
 		return landedPlan{}, err
@@ -169,6 +177,44 @@ func planLandedPass(ctx context.Context, cfg *config.CampaignConfig, root string
 		}
 	}
 	return plan, nil
+}
+
+// checkoutReader reads a repository at the checkout camp's project list names
+// for it: a nested project projects/<name>@<subpath> lives at its submodule.
+type checkoutReader struct {
+	inner     landed.FactsReader
+	checkouts map[string]string
+}
+
+func (r checkoutReader) Read(ctx context.Context, repo string) (landed.RepoFacts, error) {
+	if path, ok := r.checkouts[repo]; ok {
+		repo = path
+	}
+	return r.inner.Read(ctx, repo)
+}
+
+// withProjectCheckouts maps nested project names to their checkouts with the
+// project list, which is only consulted when a scope names one.
+func withProjectCheckouts(ctx context.Context, root string, reader landed.FactsReader, repos []string) landed.FactsReader {
+	nested := false
+	for _, r := range repos {
+		nested = nested || strings.Contains(r, "@")
+	}
+	if !nested {
+		return reader
+	}
+	projects, err := project.ListLocations(ctx, root)
+	if err != nil {
+		return reader
+	}
+	checkouts := map[string]string{}
+	for _, p := range projects {
+		name := filepath.ToSlash(filepath.Join("projects", p.Name))
+		if path := filepath.ToSlash(p.Path); path != name {
+			checkouts[name] = path
+		}
+	}
+	return checkoutReader{inner: reader, checkouts: checkouts}
 }
 
 func linksOfWorkitem(registry *links.Links, item *wkitem.WorkItem) []links.Link {

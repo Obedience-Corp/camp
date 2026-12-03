@@ -35,10 +35,7 @@ type LandedRef struct {
 type WorktreeTip struct {
 	Branch            string
 	Head              string
-	Date              time.Time
 	MergedIntoDefault bool
-	// Unstarted marks a branch that never moved since it was created.
-	Unstarted bool
 }
 
 // RepoFacts is one repository read once per run. Err makes every scope in the

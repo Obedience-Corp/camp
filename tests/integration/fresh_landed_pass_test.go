@@ -235,6 +235,7 @@ func TestIntegration_FreshLanded_FreshAllAsksOncePerItem(t *testing.T) {
 	campaignPath, _, _ := setupFreshCampaignWithTwoSubmodules(t, tc, "landed-all")
 	createSweepWorkitem(t, tc, campaignPath, "design", "spec")
 	stampCompletedRun(t, tc, campaignPath, "design", "spec")
+	ref := workitemRef(t, tc, campaignPath+"/workflow/design/spec")
 	for _, p := range []string{"test-a", "test-b"} {
 		wt := "projects/worktrees/" + p + "/feat-" + p
 		tc.Shell(t, fmt.Sprintf(`
@@ -243,10 +244,10 @@ mkdir -p %[1]s/projects/worktrees/%[2]s
 git -C %[1]s/projects/%[2]s worktree add -q -b feat-%[2]s %[1]s/%[3]s
 printf 'work\n' > %[1]s/%[3]s/work.txt
 git -C %[1]s/%[3]s add .
-git -C %[1]s/%[3]s commit -q -m 'work on %[2]s'
+git -C %[1]s/%[3]s commit -q -m '[obey-campaign:%[5]s-%[4]s] work on %[2]s'
 git -C %[1]s/projects/%[2]s merge -q --no-ff -m 'merge feat-%[2]s' feat-%[2]s
 git -C %[1]s/projects/%[2]s push -q origin main
-`, campaignPath, p, wt))
+`, campaignPath, p, wt, ref, landedTagCampaign))
 		out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--worktree", wt)
 		require.NoError(t, err, "link: %s", out)
 	}
@@ -281,4 +282,93 @@ func TestIntegration_FreshLanded_IntentWithDirectCommitsPrompts(t *testing.T) {
 	stays, err := tc.CheckFileExists(intentPath)
 	require.NoError(t, err)
 	assert.False(t, stays, "accepting must move the intent out of inbox:\n%s", run.raw)
+}
+
+func TestIntegration_WorkitemSweep_DesignWithNothingLandedAwaitsImplementation(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, _, _ := setupFreshCampaignWithSubmodule(t, tc, "landed-awaiting")
+	createSweepWorkitem(t, tc, campaignPath, "design", "spec")
+	stampCompletedRun(t, tc, campaignPath, "design", "spec")
+	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--project", "test-project")
+	require.NoError(t, err, "link: %s", out)
+	commitFixture(t, tc, campaignPath)
+
+	res := runSweepJSON(t, tc, campaignPath)
+	require.Len(t, res.Skipped, 1, "a built-nowhere design must stay visible: %+v", res)
+	assert.Equal(t, "design_awaits_implementation", res.Skipped[0].Reason)
+	assert.Contains(t, res.Skipped[0].Detail, "projects/test-project no WI-")
+	assert.Empty(t, res.Landed)
+
+	report, err := tc.RunCampInDir(campaignPath, "workitem", "sweep", "--dry-run")
+	require.NoError(t, err, report)
+	assert.Contains(t, report, "design-spec-fixed: design awaits implementation: projects/test-project no WI-", report)
+}
+
+// setupNestedProtosCampaign is a camp whose project test-project carries a
+// submodule at protos, which camp lists as the project test-project@protos.
+func setupNestedProtosCampaign(t *testing.T, tc *TestContainer, name string) (string, string) {
+	t.Helper()
+	campaignPath := "/campaigns/" + name
+	protosBare, protosSeed := "/test/"+name+"-protos.git", "/test/"+name+"-protos-seed"
+	projectBare, projectSeed := "/test/"+name+"-project.git", "/test/"+name+"-project-seed"
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+for pair in "%[1]s %[2]s" "%[3]s %[4]s"; do
+  set -- $pair
+  git init -q --bare "$1"
+  git clone -q "$1" "$2"
+  git -C "$2" config user.email test@test.com
+  git -C "$2" config user.name Test
+  printf 'seed\n' > "$2/README.md"
+  git -C "$2" add .
+  git -C "$2" -c commit.gpgsign=false commit -q -m seed
+  git -C "$2" branch -M main
+  git --git-dir "$1" symbolic-ref HEAD refs/heads/main
+done
+GIT_ALLOW_PROTOCOL=file git -C %[2]s push -q origin main
+GIT_ALLOW_PROTOCOL=file git -C %[4]s submodule add -q %[1]s protos
+git -C %[4]s -c commit.gpgsign=false commit -q -m 'add protos'
+git -C %[4]s push -q origin main
+`, protosBare, protosSeed, projectBare, projectSeed))
+	_, err := tc.InitCampaign(campaignPath, name, "product")
+	require.NoError(t, err)
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+cd %[1]s
+GIT_ALLOW_PROTOCOL=file git submodule add -q %[2]s projects/test-project
+GIT_ALLOW_PROTOCOL=file git -C projects/test-project submodule update -q --init --recursive
+git -C projects/test-project/protos checkout -q -B main origin/main
+git -c commit.gpgsign=false commit -q -m 'Add nested project'
+`, campaignPath, projectBare))
+	return campaignPath, campaignPath + "/projects/test-project/protos"
+}
+
+func TestIntegration_WorkitemSweep_NestedSubmoduleProjectReadsItsCheckout(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, protosDir := setupNestedProtosCampaign(t, tc, "landed-nested")
+	createSweepWorkitem(t, tc, campaignPath, "design", "spec")
+	stampCompletedRun(t, tc, campaignPath, "design", "spec")
+	ref := workitemRef(t, tc, campaignPath+"/workflow/design/spec")
+	wtRel := "projects/worktrees/test-project@protos/feat-p"
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+mkdir -p %[1]s/projects/worktrees/test-project@protos
+git -C %[2]s worktree add -q -b feat-p %[1]s/%[3]s
+printf 'proto\n' > %[1]s/%[3]s/p.txt
+git -C %[1]s/%[3]s add .
+git -C %[1]s/%[3]s -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m '[obey-campaign:%[5]s-%[4]s] proto work'
+git -C %[2]s -c user.email=t@t -c user.name=t merge -q --no-ff -m 'merge feat-p' feat-p
+GIT_ALLOW_PROTOCOL=file git -C %[2]s push -q origin main
+`, campaignPath, protosDir, wtRel, ref, landedTagCampaign))
+	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--worktree", wtRel)
+	require.NoError(t, err, "link: %s", out)
+	t.Logf("link output:\n%s", out)
+	commitFixture(t, tc, campaignPath)
+
+	res := runSweepJSON(t, tc, campaignPath)
+	require.Len(t, res.Landed, 1, "%+v", res)
+	assert.Equal(t, "settled", res.Landed[0].Verdict,
+		"a projects/<name>@<subpath> scope must be read at its submodule, not reported as having no default branch: %+v", res.Landed[0])
 }

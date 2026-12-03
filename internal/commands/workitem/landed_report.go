@@ -35,11 +35,10 @@ type workitemLandedScope struct {
 func landedJSONEntries(plan landedPlan, skipped []workitemSweepSkip) ([]workitemLandedEntry, []workitemSweepSkip) {
 	var out []workitemLandedEntry
 	for _, it := range plan.items {
-		if it.outcome == landedUnlinked {
+		if reason, detail, ok := landedSkip(it); ok {
 			skipped = append(skipped, workitemSweepSkip{
 				ID: wkitem.LinkWorkitemID(&it.item), Ref: refOfItem(it.item), Type: string(it.item.WorkflowType),
-				From: filepath.ToSlash(it.item.RelativePath), Reason: wkitem.SkipDesignUnlinked,
-				Detail: unlinkedDesignDetail(it.item), RunID: it.runID,
+				From: filepath.ToSlash(it.item.RelativePath), Reason: reason, Detail: detail, RunID: it.runID,
 			})
 			continue
 		}
@@ -54,6 +53,26 @@ func landedJSONEntries(plan landedPlan, skipped []workitemSweepSkip) ([]workitem
 		out = append(out, e)
 	}
 	return out, skipped
+}
+
+// landedSkip is the reported non-move for designs the landed pass cannot
+// offer: none of their linked work has landed, or nothing is linked.
+func landedSkip(it landedItem) (string, string, bool) {
+	switch it.outcome {
+	case landedUnlinked:
+		return wkitem.SkipDesignUnlinked, unlinkedDesignDetail(it.item), true
+	case landedAwaiting:
+		return wkitem.SkipDesignAwaitsImplementation, awaitingDesignDetail(it), true
+	}
+	return "", "", false
+}
+
+func awaitingDesignDetail(it landedItem) string {
+	parts := make([]string, 0, len(it.verdict.Scopes))
+	for _, s := range it.verdict.Scopes {
+		parts = append(parts, s.Link.Scope.Path+" "+s.Reason)
+	}
+	return "design awaits implementation: " + strings.Join(parts, "; ")
 }
 
 func unlinkedDesignDetail(item wkitem.WorkItem) string {
@@ -91,8 +110,9 @@ func writeLandedReport(out io.Writer, plan landedPlan, includeAsk bool) error {
 			}
 		case landedHeld:
 			err = writeLandedHeld(out, it)
-		case landedUnlinked:
-			_, err = fmt.Fprintf(out, "%s %s: %s\n", ui.InfoIcon(), wkitem.LinkWorkitemID(&it.item), unlinkedDesignDetail(it.item))
+		case landedUnlinked, landedAwaiting:
+			_, detail, _ := landedSkip(it)
+			_, err = fmt.Fprintf(out, "%s %s: %s\n", ui.InfoIcon(), wkitem.LinkWorkitemID(&it.item), detail)
 		}
 		if err != nil {
 			return err

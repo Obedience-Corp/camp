@@ -1720,10 +1720,15 @@ Two fresh.yaml settings decide what happens to workitems whose work looks done:
                      directly) is inferred evidence, so it never auto-promotes:
                      "prompt" asks on a TTY and reports otherwise, "report"
                      prints the exact promote commands, "off" reads no git.
-                     Skip is remembered until newer work lands.
+                     Skip is remembered until newer work lands. Only items
+                     with a primary link are checked ('camp workitem link'):
+                     tagged commits alone do not say which repositories hold
+                     an item's work.
 
-Prune records each merged branch it deletes on the workitem link for its
-worktree, whatever merged_workitems says: that is a fact, not a decision.
+When prune deletes a linked worktree's branch and the deletion proves work
+merged (a squash or patch-id match, a merged pull request head, or the item's
+tagged commits on the default branch), camp records the merge on that link,
+whatever merged_workitems says: that is a fact, not a decision.
 
 completed_runs asks rather than sweeps because a completed workflow run is not
 the same claim for every kind of work. For a bug or a chore the loop was the
@@ -11848,7 +11853,10 @@ default branch, a merged worktree branch, or a merge camp fresh recorded at
 prune), the item is listed with its promote command, or asked about with
 --prompt. Skip remembers the evidence and asks again only when newer work lands.
 An item with something landed and something still open is listed as held, with
-the reason. merged_workitems in fresh.yaml set to off turns the landed pass off.
+the reason. A design whose run completed with nothing landed is reported as
+awaiting implementation. Only items with a primary link (camp workitem link) are
+checked: tagged commits alone do not say which repositories hold an item's work.
+merged_workitems in fresh.yaml set to off turns the landed pass off.
 Festivals are excluded, and intents only take part in the landed pass.
 
 Each item moves independently: a failure on one (dirty git state, a path

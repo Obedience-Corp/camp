@@ -83,10 +83,15 @@ Two fresh.yaml settings decide what happens to workitems whose work looks done:
                      directly) is inferred evidence, so it never auto-promotes:
                      "prompt" asks on a TTY and reports otherwise, "report"
                      prints the exact promote commands, "off" reads no git.
-                     Skip is remembered until newer work lands.
+                     Skip is remembered until newer work lands. Only items
+                     with a primary link are checked ('camp workitem link'):
+                     tagged commits alone do not say which repositories hold
+                     an item's work.
 
-Prune records each merged branch it deletes on the workitem link for its
-worktree, whatever merged_workitems says: that is a fact, not a decision.
+When prune deletes a linked worktree's branch and the deletion proves work
+merged (a squash or patch-id match, a merged pull request head, or the item's
+tagged commits on the default branch), camp records the merge on that link,
+whatever merged_workitems says: that is a fact, not a decision.
 
 completed_runs asks rather than sweeps because a completed workflow run is not
 the same claim for every kind of work. For a bug or a chore the loop was the

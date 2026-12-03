@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,8 +13,10 @@ import (
 	"github.com/Obedience-Corp/camp/internal/config"
 	"github.com/Obedience-Corp/camp/internal/git"
 	commit "github.com/Obedience-Corp/camp/internal/git/commit"
+	"github.com/Obedience-Corp/camp/internal/intent"
 	"github.com/Obedience-Corp/camp/internal/ui"
 	wkitem "github.com/Obedience-Corp/camp/internal/workitem"
+	"github.com/Obedience-Corp/camp/internal/workitem/landed"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
 )
 
@@ -30,11 +33,13 @@ func campaignRootFor(ctx context.Context, opts freshOptions) string {
 	return root
 }
 
-// pruneMerge is what prune observed: every local branch it deletes is merged
-// by ancestry, squash equivalence, or a merged pull request head.
+// pruneMerge is what prune observed. equivalent names the deletions proven by
+// squash or patch-id equivalence or a merged pull request head; the rest were
+// ancestors of the base, which alone does not prove any work was merged.
 type pruneMerge struct {
 	root, projectPath string
 	deleted           []string
+	equivalent        map[string]bool
 	branchPaths       map[string]string
 	branchPathsErr    error
 	dryRun            bool
@@ -63,6 +68,7 @@ func recordPrunedMerges(ctx context.Context, out io.Writer, pm pruneMerge) {
 	layout := links.LayoutFor(cfg.Paths().Projects, cfg.Paths().Worktrees)
 	pending := unrecordedMerges(matchPrunedBranchLinks(registry.Links, layout, projectRelPath(pm.root, pm.projectPath),
 		pm.deleted, pm.branchPaths, pm.branchPathsErr != nil))
+	pending = provenMerges(ctx, out, pm, pending)
 	if len(pending) == 0 {
 		return
 	}
@@ -83,6 +89,32 @@ func recordPrunedMerges(ctx context.Context, out io.Writer, pm pruneMerge) {
 	commitMergeFacts(ctx, out, cfg, pm.root, written)
 }
 
+// provenMerges drops matches with no proof of merged work and says so. The
+// landed refs are read once, and only when an ancestry deletion needs them.
+func provenMerges(ctx context.Context, out io.Writer, pm pruneMerge, pending []prunedLinkMerge) []prunedLinkMerge {
+	var refs map[string]landed.LandedRef
+	defaultRef := "the default branch"
+	for _, m := range pending {
+		if pm.equivalent[m.branch] {
+			continue
+		}
+		ref, landedRefs, err := landed.LandedRefs(ctx, pm.projectPath)
+		if err != nil {
+			_, _ = fmt.Fprintf(out, "%s merge facts: could not read tagged commits (%v); only equivalence-proven merges are recorded\n", ui.WarningIcon(), err)
+		}
+		if ref != "" {
+			defaultRef = ref
+		}
+		refs = landedRefs
+		break
+	}
+	proven, unproven := proveMerges(pending, pm.equivalent, refs, func(l links.Link) string { return linkWorkitemRef(ctx, pm.root, l) })
+	for _, m := range unproven {
+		_, _ = fmt.Fprintf(out, "  no merge recorded for %s on link %s: no workitem-tagged commits on %s\n", m.branch, m.link.ID, defaultRef)
+	}
+	return proven
+}
+
 func unrecordedMerges(matches []prunedLinkMerge) []prunedLinkMerge {
 	var out []prunedLinkMerge
 	for _, m := range matches {
@@ -97,9 +129,7 @@ func writeMergeFacts(ctx context.Context, pm pruneMerge, pending []prunedLinkMer
 	fact := links.LinkMerge{At: time.Now().UTC().Truncate(time.Second), Via: links.MergeViaPrune}
 	if ref, err := git.LocalDefaultRef(ctx, pm.projectPath); err == nil {
 		fact.DefaultRef = ref
-		if sha, err := git.Output(ctx, pm.projectPath, "rev-parse", "--short=8", ref); err == nil {
-			fact.DefaultSHA = sha
-		}
+		fact.DefaultSHA, fact.At = defaultTip(ctx, pm.projectPath, ref, fact.At)
 	}
 	var written []prunedLinkMerge
 	err := links.WithLock(ctx, pm.root, func(reg *links.Links) error {
@@ -110,6 +140,21 @@ func writeMergeFacts(ctx context.Context, pm pruneMerge, pending []prunedLinkMer
 		return nil
 	})
 	return written, err
+}
+
+// defaultTip is the default ref's short SHA and commit time. The commit time,
+// not the clock, dates the fact, so evidence ordering follows git history.
+func defaultTip(ctx context.Context, repo, ref string, fallback time.Time) (string, time.Time) {
+	out, err := git.Output(ctx, repo, "log", "-1", "--format=%h%x1f%cI", "--abbrev=8", ref)
+	if err != nil {
+		return "", fallback
+	}
+	sha, date, _ := strings.Cut(strings.TrimSpace(out), "\x1f")
+	at, err := time.Parse(time.RFC3339, date)
+	if err != nil {
+		return sha, fallback
+	}
+	return sha, at.UTC()
 }
 
 // applyMergeFacts sets the fact on rows that still have none, so a second
@@ -175,15 +220,27 @@ func mergeFactsCommitTitle(written []prunedLinkMerge, ref string) string {
 	return "Record merged branches " + strings.Join(branches, ", ")
 }
 
-// linkWorkitemRef reads the WI- ref from the .workitem marker the link's key
-// names. Intents and unmarked directories have none; the caller falls back to
-// the workitem id.
+// linkWorkitemRef reads the WI- ref of the workitem the link's key names: the
+// .workitem marker for a directory, the frontmatter for an intent. Unmarked
+// directories have none; callers fall back to the workitem id.
 func linkWorkitemRef(ctx context.Context, root string, link links.Link) string {
 	kind, rel, ok := strings.Cut(link.WorkitemKey, ":")
-	if !ok || kind == string(wkitem.WorkflowTypeIntent) || rel == "" {
+	if !ok || rel == "" {
 		return ""
 	}
-	meta, err := wkitem.LoadMetadata(ctx, filepath.Join(root, filepath.FromSlash(rel)))
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if kind == string(wkitem.WorkflowTypeIntent) {
+		content, err := os.ReadFile(abs)
+		if err != nil {
+			return ""
+		}
+		i, err := intent.ParseIntentFromFile(abs, content)
+		if err != nil {
+			return ""
+		}
+		return i.Ref
+	}
+	meta, err := wkitem.LoadMetadata(ctx, abs)
 	if err != nil || meta == nil {
 		return ""
 	}

@@ -46,6 +46,17 @@ func (r GitReader) Read(ctx context.Context, repo string) (RepoFacts, error) {
 	return facts, nil
 }
 
+// LandedRefs reads the tagged commits on a repository's local default ref,
+// addressed by absolute path. It never fetches.
+func LandedRefs(ctx context.Context, repo string) (string, map[string]LandedRef, error) {
+	defaultRef, err := git.LocalDefaultRef(ctx, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	refs, err := readLanded(ctx, repo, defaultRef)
+	return defaultRef, refs, err
+}
+
 type logEntry struct {
 	sha    string
 	date   time.Time
@@ -72,15 +83,17 @@ func readLanded(ctx context.Context, repo, defaultRef string) (map[string]Landed
 	return out, nil
 }
 
+// readUnlanded reads local branches and origin's remote-tracking refs, so a
+// pushed branch with no local ref still holds its item. It never fetches.
 func readUnlanded(ctx context.Context, repo, defaultRef string) (map[string][]string, error) {
-	entries, err := taggedLog(ctx, repo, "--source", "--branches", "--not", defaultRef)
+	entries, err := taggedLog(ctx, repo, "--source", "--branches", "--exclude=refs/remotes/origin/HEAD", "--remotes=origin", "--not", defaultRef)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]string{}
 	seen := map[string]bool{}
 	for _, e := range entries {
-		branch := strings.TrimPrefix(e.source, "refs/heads/")
+		branch := strings.TrimPrefix(strings.TrimPrefix(e.source, "refs/heads/"), "refs/remotes/")
 		for _, ref := range e.refs {
 			if branch == "" || seen[ref+"\x00"+branch] {
 				continue
@@ -156,11 +169,6 @@ func readWorktrees(ctx context.Context, root, repo, defaultRef string) (map[stri
 		} else if tip.MergedIntoDefault, err = git.IsAncestor(ctx, repo, e.Commit, defaultRef); err != nil {
 			return nil, err
 		}
-		if tip.MergedIntoDefault {
-			if err := describeMergedTip(ctx, repo, &tip); err != nil {
-				return nil, err
-			}
-		}
 		out[campaignRel(root, e.Path)] = tip
 	}
 	return out, nil
@@ -178,34 +186,6 @@ func mergedBranches(ctx context.Context, repo, defaultRef string) (map[string]bo
 		}
 	}
 	return merged, nil
-}
-
-// describeMergedTip dates the tip and marks a branch that never moved from
-// where it was created: its tip is an ancestor only because no work exists.
-func describeMergedTip(ctx context.Context, repo string, tip *WorktreeTip) error {
-	date, err := git.Output(ctx, repo, "log", "-1", "--format=%cI", tip.Head)
-	if err != nil {
-		return camperrors.Wrapf(err, "read commit date of %s", tip.Head)
-	}
-	tip.Date, _ = time.Parse(time.RFC3339, date)
-	if tip.Branch == "" {
-		return nil
-	}
-	reflog, err := git.Output(ctx, repo, "reflog", "show", "--format=%H", "refs/heads/"+tip.Branch, "--")
-	if err != nil || reflog == "" {
-		return ctx.Err()
-	}
-	tip.Unstarted = allEqual(strings.Split(reflog, "\n"), tip.Head)
-	return nil
-}
-
-func allEqual(lines []string, want string) bool {
-	for _, l := range lines {
-		if strings.TrimSpace(l) != want {
-			return false
-		}
-	}
-	return true
 }
 
 func campaignRel(root, abs string) string {

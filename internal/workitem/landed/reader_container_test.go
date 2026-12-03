@@ -108,14 +108,14 @@ func TestGitReader_LandedUnlandedAndWorktrees(t *testing.T) {
 		t.Errorf("unlanded = %v, want [feat/more]", got)
 	}
 	wt := func(name string) WorktreeTip { return facts.Worktrees["projects/worktrees/sdk/"+name] }
-	if tip := wt("done"); !tip.MergedIntoDefault || tip.Unstarted || tip.Date.IsZero() {
-		t.Errorf("done worktree = %+v, want merged and started", tip)
+	if tip := wt("done"); !tip.MergedIntoDefault {
+		t.Errorf("done worktree = %+v, want merged", tip)
 	}
 	if tip := wt("more"); tip.MergedIntoDefault || tip.Branch != "feat/more" {
 		t.Errorf("more worktree = %+v, want unmerged feat/more", tip)
 	}
-	if tip := wt("fresh-start"); !tip.MergedIntoDefault || !tip.Unstarted {
-		t.Errorf("fresh-start worktree = %+v, want unstarted", tip)
+	if tip := wt("fresh-start"); !tip.MergedIntoDefault || tip.Branch != "fresh-start" {
+		t.Errorf("fresh-start worktree = %+v, want an ancestor tip", tip)
 	}
 }
 
@@ -217,5 +217,31 @@ func TestGitReader_NeverTouchesTheRemote(t *testing.T) {
 	_ = cmd.Run()
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("the marker remote is not wired, so the no-network assertion proves nothing: %v", err)
+	}
+}
+
+func TestGitReader_PushedBranchWithoutLocalRefIsUnlanded(t *testing.T) {
+	fx := setupReaderFixture(t)
+	const tagPushed = "WI-9a9a9a"
+	gitIn(t, fx.repo, "checkout", "-q", "-b", "pushed-only")
+	commitFile(t, fx.repo, "pushed.txt", tagged(tagPushed, "pushed work"))
+	gitIn(t, fx.repo, "push", "-q", "origin", "pushed-only")
+	gitIn(t, fx.repo, "checkout", "-q", "main")
+	gitIn(t, fx.repo, "branch", "-q", "-D", "pushed-only")
+	gitIn(t, fx.repo, "fetch", "-q", "origin")
+
+	facts, err := GitReader{Root: fx.root}.Read(context.Background(), "projects/sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := facts.Unlanded[tagPushed]; !reflect.DeepEqual(got, []string{"origin/pushed-only"}) {
+		t.Errorf("unlanded = %v, want [origin/pushed-only]", got)
+	}
+	for ref, branches := range facts.Unlanded {
+		for _, b := range branches {
+			if b == "origin/HEAD" || b == "origin/main" {
+				t.Errorf("%s reported on %s, which is the default branch", ref, b)
+			}
+		}
 	}
 }

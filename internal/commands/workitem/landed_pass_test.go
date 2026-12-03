@@ -71,7 +71,9 @@ func TestLandedOutcomeFor(t *testing.T) {
 		{"declined at the same evidence is silent", declined, settled, landedSilent},
 		{"newer evidence asks again", declined, newer, landedAsk},
 		{"open with something landed is held", design, partlyOpen, landedHeld},
-		{"open with nothing landed is ordinary work", design, nothingLanded, landedSilent},
+		{"open with nothing landed is ordinary work", landedTestItem("c", "chore", completed), nothingLanded, landedSilent},
+		{"a design whose run completed with nothing landed awaits implementation", design, nothingLanded, landedAwaiting},
+		{"a design without a completed run and nothing landed says nothing", landedTestItem("d", wkitem.WorkflowTypeDesign, nil), nothingLanded, landedSilent},
 		{"unknown is held", design, unknown, landedHeld},
 		{"unlinked design with a completed run", design, unlinked, landedUnlinked},
 		{"unlinked design without a completed run", landedTestItem("d", wkitem.WorkflowTypeDesign, nil), unlinked, landedSilent},
@@ -83,6 +85,24 @@ func TestLandedOutcomeFor(t *testing.T) {
 				t.Errorf("outcome = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLandedJSONEntries_DesignsWithNothingLandedAreSkips(t *testing.T) {
+	completed := &wkitem.WorkItemWorkflow{LatestRunID: "run-1", LatestRunStatus: "completed"}
+	design := landedTestItem("d", wkitem.WorkflowTypeDesign, completed)
+	awaiting := landedItem{item: design, runID: "run-1", outcome: landedAwaiting, verdict: landed.Verdict{State: landed.VerdictOpen,
+		Scopes: []landed.Scope{scopeIn("projects/worktrees/obey/x", landed.ScopeOpen, "branch x not merged")}}}
+	unlinked := landedItem{item: design, outcome: landedUnlinked, verdict: landed.Verdict{State: landed.VerdictUnlinked}}
+	entries, skipped := landedJSONEntries(landedPlan{items: []landedItem{awaiting, unlinked}}, nil)
+	if len(entries) != 0 || len(skipped) != 2 {
+		t.Fatalf("entries=%+v skipped=%+v", entries, skipped)
+	}
+	if skipped[0].Reason != wkitem.SkipDesignAwaitsImplementation || !strings.Contains(skipped[0].Detail, "projects/worktrees/obey/x branch x not merged") {
+		t.Errorf("awaiting skip = %+v", skipped[0])
+	}
+	if skipped[1].Reason != wkitem.SkipDesignUnlinked {
+		t.Errorf("unlinked skip = %+v", skipped[1])
 	}
 }
 

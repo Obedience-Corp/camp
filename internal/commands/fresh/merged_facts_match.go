@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	camperrors "github.com/Obedience-Corp/camp/internal/errors"
+	"github.com/Obedience-Corp/camp/internal/prune"
+	"github.com/Obedience-Corp/camp/internal/workitem/landed"
 	"github.com/Obedience-Corp/camp/internal/workitem/links"
 	"github.com/Obedience-Corp/camp/internal/worktree"
 )
@@ -89,6 +91,36 @@ func sameScopePath(a, b string) bool {
 		return false
 	}
 	return filepath.ToSlash(filepath.Clean(a)) == filepath.ToSlash(filepath.Clean(b))
+}
+
+// mergeEquivalentBranches names the deleted branches prune matched to the
+// base by squash or patch-id equivalence or a merged pull request head.
+func mergeEquivalentBranches(results []prune.Result) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range results {
+		if r.MergeEquivalent && (r.Status == prune.StatusDeleted || r.Status == prune.StatusWouldDelete) {
+			out[canonicalPrunedBranch(r.Branch)] = true
+		}
+	}
+	return out
+}
+
+// proveMerges keeps a match only when the deletion proves work merged: prune
+// saw equivalence, or the link's workitem has tagged commits on the default
+// branch. A tip that is merely an ancestor may be a branch with no commits.
+func proveMerges(pending []prunedLinkMerge, equivalent map[string]bool, landedRefs map[string]landed.LandedRef, refOf func(links.Link) string) (proven, unproven []prunedLinkMerge) {
+	for _, m := range pending {
+		if equivalent[m.branch] {
+			proven = append(proven, m)
+			continue
+		}
+		if ref := refOf(m.link); ref != "" && landedRefs[ref].Count > 0 {
+			proven = append(proven, m)
+			continue
+		}
+		unproven = append(unproven, m)
+	}
+	return proven, unproven
 }
 
 // prunedLinkMerge is one worktree link row whose branch prune just deleted.
