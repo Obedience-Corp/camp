@@ -95,5 +95,8 @@ type Input struct {
 	// WorktreeResidue names existing directories that are a removed
 	// worktree's leftovers; they read as gone, not as a non-checkout.
 	WorktreeResidue map[string]bool
-	Layout          links.ScopeLayout
+	// WorktreeKeys maps a symlinked link path to its real path's key in
+	// RepoFacts.Worktrees; other paths are their own key.
+	WorktreeKeys map[string]string
+	Layout       links.ScopeLayout
 }

@@ -87,7 +87,11 @@ func classifyWorktree(in Input, l links.Link) Scope {
 		return withState(s, ScopeUnknown, why)
 	}
 	path := CleanPath(l.Scope.Path)
-	if tip, live := facts.Worktrees[path]; live {
+	key := path
+	if k := in.WorktreeKeys[path]; k != "" {
+		key = k
+	}
+	if tip, live := facts.Worktrees[key]; live {
 		return classifyLiveWorktree(in, s, facts, tip)
 	}
 	if ref, branches, found := matchUnlanded(in.Aliases, facts.Unlanded); found {

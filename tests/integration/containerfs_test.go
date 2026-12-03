@@ -79,7 +79,7 @@ var containerFSPackages = []containerFSPackage{
 	{ImportPath: "./internal/commands/workitem", MinTests: 10},
 	{ImportPath: "./internal/workitem", MinTests: 7},
 	// The landed-evidence reader runs git against fixture repositories.
-	{ImportPath: "./internal/workitem/landed", MinTests: 10, TestPattern: "^Test(GitReader_|LocalDefaultRef_|ReadAll_TimeoutLeavesOtherRealReposRead$)"},
+	{ImportPath: "./internal/workitem/landed", MinTests: 12, TestPattern: "^Test(GitReader_|LocalDefaultRef_|ReadAll_TimeoutLeavesOtherRealReposRead$)"},
 	// Worktree link scopes: writing links.yaml and resolving from inside a
 	// worktree both stage a campaign on disk.
 	{ImportPath: "./internal/workitem/links", MinTests: 2},

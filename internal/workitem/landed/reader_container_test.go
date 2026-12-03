@@ -356,3 +356,77 @@ func TestGitReader_RemovedWorktreeResidueReadsAsRemoved(t *testing.T) {
 		t.Errorf("verdict = %s %+v, want settled as a removed worktree", v.State, v.Scopes)
 	}
 }
+
+// linkOutsideWorktree adds a worktree at a real path outside the camp and
+// links projects/worktrees/sdk/<name> to it, as a camp whose worktrees live on
+// another volume does. With relative set, the worktree's .git names its gitdir
+// relative to the real location, as `git worktree add --relative-paths` does.
+func linkOutsideWorktree(t *testing.T, fx readerFixture, name string, relative bool) string {
+	t.Helper()
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(outside, name)
+	gitIn(t, fx.repo, "worktree", "add", "-q", "-b", name, real)
+	commitFile(t, real, name+".txt", "untagged work on "+name)
+	if relative {
+		admin := strings.TrimSpace(gitIn(t, real, "rev-parse", "--absolute-git-dir"))
+		rel, err := filepath.Rel(real, admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(real, ".git"), []byte("gitdir: "+rel+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, real, "status", "--short")
+	}
+	link := filepath.Join(fx.root, "projects", "worktrees", "sdk", name)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	return "projects/worktrees/sdk/" + name
+}
+
+func classifyLinked(t *testing.T, fx readerFixture, path string) (ScopeDirs, Verdict) {
+	t.Helper()
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := ProbeScopeDirs(fx.root, []string{path})
+	link := links.Link{ID: "l1", Role: links.RolePrimary, Scope: links.LinkScope{Kind: links.ScopeWorktree, Path: path, Project: "projects/sdk"}}
+	v := Classify(Input{
+		Aliases: map[string]bool{tagDirect: true}, Links: []links.Link{link},
+		Facts:        map[string]RepoFacts{"projects/sdk": facts},
+		ExistingDirs: dirs.Existing, WorktreeResidue: dirs.Residue, WorktreeKeys: dirs.Keys,
+	})
+	return dirs, v
+}
+
+func TestGitReader_SymlinkedRelativeWorktreeIsLive(t *testing.T) {
+	fx := setupReaderFixture(t)
+	path := linkOutsideWorktree(t, fx, "symrel", true)
+	dirs, v := classifyLinked(t, fx, path)
+	if dirs.Residue[path] {
+		t.Error("a live worktree with a relative gitdir read as residue")
+	}
+	if v.State != VerdictOpen || v.Scopes[0].Reason != "branch symrel not merged" {
+		t.Errorf("verdict = %s %+v, want open as a live unmerged worktree", v.State, v.Scopes)
+	}
+}
+
+func TestGitReader_SymlinkedAbsoluteWorktreeIsLive(t *testing.T) {
+	fx := setupReaderFixture(t)
+	path := linkOutsideWorktree(t, fx, "symabs", false)
+	dirs, v := classifyLinked(t, fx, path)
+	if dirs.Residue[path] {
+		t.Error("a live worktree read as residue")
+	}
+	if v.State != VerdictOpen || v.Scopes[0].Reason != "branch symabs not merged" {
+		t.Errorf("verdict = %s %+v, want open as a live unmerged worktree", v.State, v.Scopes)
+	}
+}

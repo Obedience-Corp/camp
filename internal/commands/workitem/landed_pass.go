@@ -173,7 +173,8 @@ func planLandedPass(ctx context.Context, cfg *config.CampaignConfig, root string
 	for i, item := range cands {
 		v := landed.Classify(landed.Input{
 			Aliases: WorkitemAliases(refOfItem(item), &item), Links: itemLinks[i],
-			Facts: facts, ExistingDirs: dirs.Existing, WorktreeResidue: dirs.Residue, Layout: layout,
+			Facts: facts, ExistingDirs: dirs.Existing, WorktreeResidue: dirs.Residue,
+			WorktreeKeys: dirs.Keys, Layout: layout,
 		})
 		if outcome := landedOutcomeFor(item, v); outcome != landedSilent {
 			plan.items = append(plan.items, landedItem{item: item, runID: completedRunID(item), verdict: v, outcome: outcome})
