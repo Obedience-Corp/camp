@@ -67,7 +67,7 @@ func recordPrunedMerges(ctx context.Context, out io.Writer, pm pruneMerge) {
 		return
 	}
 	layout := links.LayoutFor(cfg.Paths().Projects, cfg.Paths().Worktrees)
-	pending := unrecordedMerges(matchPrunedBranchLinks(registry.Links, layout, projectRelPath(pm.root, pm.projectPath),
+	pending := unrecordedMerges(matchPrunedBranchLinks(pm.root, registry.Links, layout, projectRelPath(pm.root, pm.projectPath),
 		pm.deleted, pm.branchPaths, pm.branchPathsErr != nil))
 	pending = provenMerges(ctx, out, pm, cfg.ID, pending)
 	if len(pending) == 0 {

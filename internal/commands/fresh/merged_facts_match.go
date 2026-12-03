@@ -13,7 +13,7 @@ import (
 )
 
 // listWorktreeBranchPaths records each live (non-detached) worktree's git
-// branch → campaign-relative path. Capture this BEFORE prune: after prune the
+// branch → landed.WorktreeKey of its path. Capture this BEFORE prune: after prune the
 // branch is gone and the worktree is often detached or removed, so git can no
 // longer answer "which worktree held this branch."
 //
@@ -38,29 +38,9 @@ func listWorktreeBranchPaths(ctx context.Context, root, projectPath string) (map
 		if e.IsDetached || e.Branch == "" || e.Branch == "HEAD (detached)" {
 			continue
 		}
-		out[e.Branch] = worktreeScopePath(root, e.Path)
+		out[e.Branch] = landed.WorktreeKey(root, e.Path)
 	}
 	return out, nil
-}
-
-// worktreeScopePath converts a git worktree absolute path to the slash-form
-// campaign-relative path stored on worktree-scope links.
-func worktreeScopePath(root, abs string) string {
-	if abs == "" {
-		return ""
-	}
-	if root != "" {
-		if resolved, err := filepath.EvalSymlinks(root); err == nil {
-			root = resolved
-		}
-		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-			abs = resolved
-		}
-		if rel, err := filepath.Rel(root, abs); err == nil {
-			return filepath.ToSlash(rel)
-		}
-	}
-	return filepath.ToSlash(filepath.Clean(abs))
 }
 
 func canonicalPrunedBranch(branch string) string {
@@ -151,7 +131,7 @@ type prunedLinkMerge struct {
 // the path git recorded for it before prune. Directory-name matching is the
 // fallback only when git had no worktree for the branch, only within this
 // project, and never when the branch map could not be captured.
-func matchPrunedBranchLinks(all []links.Link, layout links.ScopeLayout, projectScope string, prunedBranches []string, branchPaths map[string]string, listFailed bool) []prunedLinkMerge {
+func matchPrunedBranchLinks(root string, all []links.Link, layout links.ScopeLayout, projectScope string, prunedBranches []string, branchPaths map[string]string, listFailed bool) []prunedLinkMerge {
 	var out []prunedLinkMerge
 	seenBranch, seenLink := map[string]bool{}, map[string]bool{}
 	for _, raw := range prunedBranches {
@@ -160,7 +140,7 @@ func matchPrunedBranchLinks(all []links.Link, layout links.ScopeLayout, projectS
 			continue
 		}
 		seenBranch[branch] = true
-		for _, link := range linksForPrunedBranch(all, layout, projectScope, branch, branchPaths, listFailed) {
+		for _, link := range linksForPrunedBranch(root, all, layout, projectScope, branch, branchPaths, listFailed) {
 			if seenLink[link.ID] {
 				continue
 			}
@@ -171,9 +151,9 @@ func matchPrunedBranchLinks(all []links.Link, layout links.ScopeLayout, projectS
 	return out
 }
 
-func linksForPrunedBranch(all []links.Link, layout links.ScopeLayout, projectScope, branch string, branchPaths map[string]string, listFailed bool) []links.Link {
+func linksForPrunedBranch(root string, all []links.Link, layout links.ScopeLayout, projectScope, branch string, branchPaths map[string]string, listFailed bool) []links.Link {
 	if path, mapped := lookupBranchPath(branchPaths, branch); mapped {
-		return worktreeLinksWhere(all, func(l links.Link) bool { return sameScopePath(l.Scope.Path, path) })
+		return worktreeLinksWhere(all, func(l links.Link) bool { return landed.WorktreeKey(root, l.Scope.Path) == landed.CleanPath(path) })
 	}
 	if listFailed {
 		return nil

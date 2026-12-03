@@ -319,3 +319,42 @@ func TestIntegration_FreshMergeFact_StackedBranchWithOwnWorkRecords(t *testing.T
 	assert.Contains(t, output, "recorded merge of idle on link", output)
 	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: idle")
 }
+
+// The worktree lives outside the camp and the link path is a symlink to it.
+// git lists the real path, and prune removes the worktree, leaving the link
+// dangling; both still key the same, so the merge is recorded and settles.
+func TestIntegration_FreshMergeFact_SymlinkedWorktreeRecordsAndSettles(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, projectDir, _ := setupFreshCampaignWithSubmodule(t, tc, "mergefact-symlinked")
+	createBackstopWorkitem(t, tc, campaignPath, "symwt")
+	outside := "/test/mergefact-symlinked-wts/symwt"
+	wtRel := "projects/worktrees/test-project/symwt"
+	require.NoError(t, tc.WriteFile(campaignPath+"/"+wtRel+"/.keep", ""))
+	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-symwt", "--worktree", wtRel)
+	require.NoError(t, err, "link: %s", out)
+	// link refuses a path that already escapes the camp, so the checkout moves
+	// behind a symlink after linking, as when worktrees move to another volume.
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+rm -rf %[1]s/%[4]s
+mkdir -p /test/mergefact-symlinked-wts
+git -C %[2]s worktree add -q -b feat/symwt %[3]s
+ln -s %[3]s %[1]s/%[4]s
+`, campaignPath, projectDir, outside, wtRel))
+	commitFixture(t, tc, campaignPath)
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+printf 'sym\n' > %[2]s/sym.txt
+git -C %[2]s add .
+git -C %[2]s commit -q -m 'untagged symlinked work'
+git -C %[1]s merge -q --no-ff -m 'merge feat/symwt' feat/symwt
+git -C %[1]s push -q origin main
+`, projectDir, outside))
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "recorded merge of feat/symwt on link", output)
+	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: feat/symwt")
+	assert.Contains(t, output, "design-symwt is implemented", output)
+}

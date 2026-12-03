@@ -62,7 +62,7 @@ func linkedBranches(ctx context.Context, root, projectPath string, tips map[stri
 	}
 	layout := links.LayoutFor(cfg.Paths().Projects, cfg.Paths().Worktrees)
 	out := map[string]bool{}
-	for _, m := range unrecordedMerges(matchPrunedBranchLinks(registry.Links, layout, projectRelPath(root, projectPath), branches, branchPaths, listFailed)) {
+	for _, m := range unrecordedMerges(matchPrunedBranchLinks(root, registry.Links, layout, projectRelPath(root, projectPath), branches, branchPaths, listFailed)) {
 		out[m.branch] = true
 	}
 	return out

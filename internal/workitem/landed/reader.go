@@ -176,7 +176,7 @@ func readWorktrees(ctx context.Context, root, repo, defaultRef string, unmerged 
 		} else if tip.MergedIntoDefault, err = git.IsAncestor(ctx, repo, e.Commit, defaultRef); err != nil {
 			return nil, err
 		}
-		out[campaignRel(root, e.Path)] = tip
+		out[WorktreeKey(root, e.Path)] = tip
 	}
 	return out, nil
 }
@@ -197,17 +197,4 @@ func unmergedRefs(ctx context.Context, repo, defaultRef string) (map[string]bool
 		unmerged[strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")] = true
 	}
 	return unmerged, nil
-}
-
-func campaignRel(root, abs string) string {
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
-	if rel, err := filepath.Rel(root, abs); err == nil && !strings.HasPrefix(rel, "..") {
-		return CleanPath(rel)
-	}
-	return CleanPath(abs)
 }

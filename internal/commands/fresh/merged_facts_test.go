@@ -36,13 +36,6 @@ func TestCanonicalPrunedBranch(t *testing.T) {
 	}
 }
 
-func TestWorktreeScopePath(t *testing.T) {
-	root := "/campaigns/demo"
-	if got := worktreeScopePath(root, root+"/projects/worktrees/camp/ledger"); got != "projects/worktrees/camp/ledger" {
-		t.Errorf("worktreeScopePath = %q", got)
-	}
-}
-
 func TestMatchPrunedBranchLinks(t *testing.T) {
 	all := []links.Link{
 		wtLink("ledger", "projects/worktrees/camp/campaign-ledger"),
@@ -102,7 +95,7 @@ func TestMatchPrunedBranchLinks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := matchedIDs(matchPrunedBranchLinks(all, links.ScopeLayout{}, "projects/camp", tt.pruned, tt.branchPaths, tt.listFailed))
+			got := matchedIDs(matchPrunedBranchLinks("", all, links.ScopeLayout{}, "projects/camp", tt.pruned, tt.branchPaths, tt.listFailed))
 			if len(got) != len(tt.want) {
 				t.Fatalf("matched %v, want %v", got, tt.want)
 			}
