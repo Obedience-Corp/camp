@@ -22,7 +22,10 @@ func ProbeScopeDirs(root string, paths []string) ScopeDirs {
 	dirs := ScopeDirs{Existing: map[string]bool{}, Residue: map[string]bool{}, Keys: map[string]string{}}
 	for _, p := range paths {
 		path := CleanPath(p)
-		abs := filepath.Join(root, filepath.FromSlash(path))
+		abs := filepath.FromSlash(path)
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(root, abs)
+		}
 		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 			continue
 		}
@@ -97,7 +100,7 @@ func realPath(p string) string {
 				return p
 			}
 			if !filepath.IsAbs(target) {
-				target = filepath.Join(filepath.Dir(p), target)
+				target = filepath.Join(realPath(filepath.Dir(p)), target)
 			}
 			p = filepath.Clean(target)
 			continue

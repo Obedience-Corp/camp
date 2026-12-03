@@ -430,3 +430,44 @@ func TestGitReader_SymlinkedAbsoluteWorktreeIsLive(t *testing.T) {
 		t.Errorf("verdict = %s %+v, want open as a live unmerged worktree", v.State, v.Scopes)
 	}
 }
+
+// A relative symlink target resolves from the symlink's real directory: a/gone
+// -> ../b inside a -> real/a means real/b, not the camp's unrelated b.
+func TestWorktreeKey_RelativeTargetFromRealParent(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"real/a", "b"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "real", "a"), filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../b", filepath.Join(root, "real", "a", "gone")); err != nil {
+		t.Fatal(err)
+	}
+	if got := WorktreeKey(root, "a/gone"); got != "real/b" {
+		t.Errorf("WorktreeKey(a/gone) = %q, want real/b", got)
+	}
+}
+
+// An absolute link path names its directory as-is; an existing directory
+// outside the camp is there (a non-checkout), not gone.
+func TestProbeScopeDirs_AbsolutePathOutsideCamp(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := CleanPath(outside)
+	dirs := ProbeScopeDirs(root, []string{path})
+	if !dirs.Existing[path] {
+		t.Errorf("existing = %v, want %s", dirs.Existing, path)
+	}
+	if dirs.Residue[path] {
+		t.Error("a directory without .git is not residue")
+	}
+}
