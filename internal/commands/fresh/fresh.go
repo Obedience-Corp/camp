@@ -116,19 +116,6 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		freshRow("Checkout "+defaultBranch, "done", ui.StatusSuccess)
 	}
 
-	// Capture the sync base SHA before fetching so the tier-2 backstop can
-	// scan commits newly reachable from the default branch after prune (the
-	// pruned branch refs themselves are gone by the time prune returns).
-	beforeSHAOut, beforeSHAErr := git.Output(ctx, path, "rev-parse", syncState.baseRef)
-	beforeSHA := strings.TrimSpace(beforeSHAOut)
-	if beforeSHAErr != nil || beforeSHA == "" {
-		// Best-effort: without a pre-pull HEAD the tier-2 commit-tag scan is
-		// skipped for this project (worktree-link matching still works). Log
-		// rather than fail the fresh cycle.
-		fmt.Fprintln(os.Stderr, ui.Dim(fmt.Sprintf(
-			"  merged-branch backstop: could not capture pre-pull HEAD for %s; commit-tag scan skipped (%v)", name, beforeSHAErr)))
-	}
-
 	// Step 2: Fetch once, then either sync detached at origin/<default> or
 	// reconcile the checked-out local default branch. When local commits exist,
 	// reconciliation first creates a recovery branch and only then resets.
@@ -169,9 +156,8 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		pruneStep := newFreshLive(os.Stdout, "Prune merged branches", "pruning", "")
 		pruneStep.Begin()
 		// Record branch → worktree path before prune deletes the branch and
-		// detaches/removes the worktree. The tier-2 backstop uses this map
-		// instead of guessing the branch from the worktree directory name.
-		campRoot := backstopRoot(ctx, opts)
+		// detaches/removes the worktree, so merge facts land on the right link.
+		campRoot := campaignRootFor(ctx, opts)
 		var branchPaths map[string]string
 		var branchPathsErr error
 		if campRoot != "" {
@@ -246,14 +232,10 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 			freshRow("Prune remote tracking refs", detail, tone)
 		}
 
-		// Tier-2 merged-branch backstop: per project, right after prune, using
-		// this project's just-deleted branches and the pre-pull beforeSHA. This
-		// is inference evidence, so it only reports or prompts, never
-		// auto-promotes. A dry-run downgrades to report-only (mirroring the
-		// tier-1 sweep) so it never reaches the prompt/promote path, matching
-		// the tier-1 dry-run contract.
-		handleMergedBackstop(ctx, os.Stdout, campRoot, path,
-			deletedNames, beforeSHA, resolveBackstopMode(opts.mergedWorkitems, opts.dryRun), branchPaths, branchPathsErr)
+		recordPrunedMerges(ctx, os.Stdout, pruneMerge{
+			root: campRoot, projectPath: path, deleted: deletedNames,
+			branchPaths: branchPaths, branchPathsErr: branchPathsErr, dryRun: opts.dryRun,
+		})
 	}
 
 	// Step 4: Create or checkout branch (optional)
