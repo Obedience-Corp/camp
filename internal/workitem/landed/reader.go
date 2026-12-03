@@ -78,7 +78,7 @@ func requireCheckout(ctx context.Context, abs, label string) error {
 		return camperrors.Wrapf(err, "check %s is a git checkout", label)
 	}
 	if !ok {
-		return camperrors.Newf("%s is not a git checkout", label)
+		return camperrors.New("not a git checkout")
 	}
 	return nil
 }

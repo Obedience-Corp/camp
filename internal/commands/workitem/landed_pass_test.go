@@ -70,6 +70,9 @@ func TestLandedOutcomeFor(t *testing.T) {
 	partlyOpen := landed.Verdict{State: landed.VerdictOpen, Scopes: []landed.Scope{scopeIn("projects/a", landed.ScopeSettled, ""), scopeIn("projects/b", landed.ScopeOpen, "")}}
 	nothingLanded := landed.Verdict{State: landed.VerdictOpen, Scopes: []landed.Scope{scopeIn("projects/b", landed.ScopeOpen, "")}}
 	unknown := landed.Verdict{State: landed.VerdictUnknown, Scopes: []landed.Scope{scopeIn("projects/b", landed.ScopeUnknown, "")}}
+	unread := landed.Verdict{State: landed.VerdictUnknown, Scopes: []landed.Scope{{Link: links.Link{Scope: links.LinkScope{Path: "projects/b"}}, Repo: "projects/b", State: landed.ScopeUnknown, Reason: "not a git checkout", Unread: true}}}
+	unreadPartly := unread
+	unreadPartly.Scopes = append([]landed.Scope{scopeIn("projects/a", landed.ScopeSettled, "")}, unread.Scopes...)
 	unlinked := landed.Verdict{State: landed.VerdictUnlinked}
 
 	tests := []struct {
@@ -86,6 +89,9 @@ func TestLandedOutcomeFor(t *testing.T) {
 		{"a design whose run completed with nothing landed awaits implementation", design, nothingLanded, landedAwaiting},
 		{"a design without a completed run and nothing landed says nothing", landedTestItem("d", wkitem.WorkflowTypeDesign, nil), nothingLanded, landedSilent},
 		{"unknown is held", design, unknown, landedHeld},
+		{"an unreadable repo with nothing landed says nothing", landedTestItem("c", "chore", completed), unread, landedSilent},
+		{"a design with an unreadable repo and nothing landed awaits implementation", design, unread, landedAwaiting},
+		{"an unreadable repo beside landed work is held", design, unreadPartly, landedHeld},
 		{"unlinked design with a completed run", design, unlinked, landedUnlinked},
 		{"unlinked design without a completed run", landedTestItem("d", wkitem.WorkflowTypeDesign, nil), unlinked, landedSilent},
 		{"unlinked chore says nothing", landedTestItem("c", "chore", completed), unlinked, landedSilent},

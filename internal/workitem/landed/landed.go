@@ -64,6 +64,9 @@ type Scope struct {
 	State    ScopeState
 	Reason   string
 	Evidence Evidence
+	// Unread marks an unknown scope whose repository could not be read at
+	// all, such as an uninitialized submodule or a git timeout.
+	Unread bool
 }
 
 type Verdict struct {
@@ -84,6 +87,18 @@ func (v Verdict) ScopesIn(state ScopeState) []Scope {
 
 func (v Verdict) HasSettled() bool {
 	return len(v.ScopesIn(ScopeSettled)) > 0
+}
+
+// OnlyUnread reports an unknown verdict whose every unknown scope comes from
+// a repository that could not be read: there is no evidence either way.
+func (v Verdict) OnlyUnread() bool {
+	unknown := v.ScopesIn(ScopeUnknown)
+	for _, s := range unknown {
+		if !s.Unread {
+			return false
+		}
+	}
+	return len(unknown) > 0
 }
 
 type Input struct {

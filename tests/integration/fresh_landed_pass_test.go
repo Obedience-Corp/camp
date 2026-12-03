@@ -381,3 +381,40 @@ GIT_ALLOW_PROTOCOL=file git -C %[2]s push -q origin main
 	assert.Equal(t, "settled", res.Landed[0].Verdict,
 		"a projects/<name>@<subpath> scope must be read at its submodule, not reported as having no default branch: %+v", res.Landed[0])
 }
+
+// An uninitialized submodule is an empty directory inside the camp repo. The
+// camp's own tagged commits for the design must not read as the project's
+// landed work: the design still awaits implementation.
+func TestIntegration_WorkitemSweep_UninitializedProjectIsNotLanded(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, _, _ := setupFreshCampaignWithSubmodule(t, tc, "landed-uninit")
+	createSweepWorkitem(t, tc, campaignPath, "design", "spec")
+	stampCompletedRun(t, tc, campaignPath, "design", "spec")
+	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--project", "test-project")
+	require.NoError(t, err, "link: %s", out)
+	commitFixture(t, tc, campaignPath)
+	ref := workitemRef(t, tc, campaignPath+"/workflow/design/spec")
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+cd %[1]s
+printf 'design\n' >> workflow/design/spec/notes.md
+git add -A
+git -c commit.gpgsign=false commit -q -m '[obey-campaign:%[2]s-%[3]s] write the design doc'
+git submodule deinit -q -f projects/test-project
+test -d projects/test-project
+test -z "$(ls -A projects/test-project)"
+`, campaignPath, campTagID(t, tc, campaignPath), ref))
+
+	res := runSweepJSON(t, tc, campaignPath)
+	assert.Empty(t, res.Landed, "the camp repo's tags must not settle an uninitialized project: %+v", res)
+	require.Len(t, res.Skipped, 1, "%+v", res)
+	assert.Equal(t, "design_awaits_implementation", res.Skipped[0].Reason)
+	assert.Contains(t, res.Skipped[0].Detail, "projects/test-project not a git checkout")
+
+	report, err := tc.RunCampInDir(campaignPath, "workitem", "sweep", "--dry-run")
+	require.NoError(t, err, report)
+	t.Logf("dry run:\n%s", report)
+	assert.NotContains(t, report, "is implemented", report)
+	assert.NotContains(t, report, "projects/test-project projects/test-project", report)
+}
