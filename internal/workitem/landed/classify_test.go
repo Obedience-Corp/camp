@@ -53,6 +53,14 @@ func withUnlanded(f RepoFacts, branch string) RepoFacts {
 	return f
 }
 
+func withUnmerged(f RepoFacts, refs ...string) RepoFacts {
+	f.Unmerged = map[string]bool{}
+	for _, r := range refs {
+		f.Unmerged[r] = true
+	}
+	return f
+}
+
 func TestClassify(t *testing.T) {
 	merged := &links.LinkMerge{At: day3, Branch: "pi-provider", Via: links.MergeViaPrune}
 	tests := []struct {
@@ -204,6 +212,59 @@ func TestClassify(t *testing.T) {
 			want:       VerdictUnknown,
 			wantStates: []ScopeState{ScopeUnknown},
 			wantReason: "directory is not a checkout of projects/obey",
+		},
+		{
+			name:       "a directory that is not a checkout does not settle on landed tags",
+			links:      []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:      map[string]RepoFacts{obeyRepo: landedFacts("ccc", day2, 1)},
+			existing:   map[string]bool{obeyWT: true},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "directory is not a checkout of projects/obey",
+		},
+		{
+			name:         "a directory that is not a checkout settles on a merge fact",
+			links:        []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:        map[string]RepoFacts{obeyRepo: landedFacts("ccc", day2, 1)},
+			existing:     map[string]bool{obeyWT: true},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "branch pi-provider merged 2026-12-03",
+			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
+		},
+		{
+			name:       "a directory that is not a checkout with unlanded commits is open despite a fact",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withUnlanded(emptyFacts(), "pi-more")},
+			existing:   map[string]bool{obeyWT: true},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-more has unmerged WI-c698b0 commits",
+		},
+		{
+			name:       "a fact whose branch gained untagged commits is open",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withUnmerged(emptyFacts(), "pi-provider")},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-provider has unmerged commits",
+		},
+		{
+			name:       "a fact whose branch is still unmerged on origin is open",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: withUnmerged(emptyFacts(), "origin/pi-provider")},
+			existing:   map[string]bool{obeyWT: true},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch origin/pi-provider has unmerged commits",
+		},
+		{
+			name:         "another branch's unmerged commits do not reopen a fact",
+			links:        []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:        map[string]RepoFacts{obeyRepo: withUnmerged(emptyFacts(), "pi-provider-old")},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
 		},
 		{
 			name:  "multi-project with one open scope is open",

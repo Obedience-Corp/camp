@@ -36,12 +36,16 @@ func campaignRootFor(ctx context.Context, opts freshOptions) string {
 // pruneMerge is what prune observed. equivalent names the deletions proven by
 // squash or patch-id equivalence or a merged pull request head; the rest were
 // ancestors of the base, which alone does not prove any work was merged.
+// tips are the branch tips before prune, prePull the default before the
+// fetch, and postRef the base prune measured against.
 type pruneMerge struct {
 	root, projectPath string
 	deleted           []string
 	equivalent        map[string]bool
 	branchPaths       map[string]string
 	branchPathsErr    error
+	tips              map[string]string
+	prePull, postRef  string
 	dryRun            bool
 }
 
@@ -68,7 +72,7 @@ func recordPrunedMerges(ctx context.Context, out io.Writer, pm pruneMerge) {
 	layout := links.LayoutFor(cfg.Paths().Projects, cfg.Paths().Worktrees)
 	pending := unrecordedMerges(matchPrunedBranchLinks(registry.Links, layout, projectRelPath(pm.root, pm.projectPath),
 		pm.deleted, pm.branchPaths, pm.branchPathsErr != nil))
-	pending = provenMerges(ctx, out, pm, pending)
+	pending = provenMerges(ctx, out, pm, cfg.ID, pending)
 	if len(pending) == 0 {
 		return
 	}
@@ -91,26 +95,32 @@ func recordPrunedMerges(ctx context.Context, out io.Writer, pm pruneMerge) {
 
 // provenMerges drops matches with no proof of merged work and says so. The
 // landed refs are read once, and only when an ancestry deletion needs them.
-func provenMerges(ctx context.Context, out io.Writer, pm pruneMerge, pending []prunedLinkMerge) []prunedLinkMerge {
-	var refs map[string]landed.LandedRef
+func provenMerges(ctx context.Context, out io.Writer, pm pruneMerge, campaignID string, pending []prunedLinkMerge) []prunedLinkMerge {
+	proof := mergeProof{
+		equivalent: pm.equivalent,
+		refOf:      func(l links.Link) string { return linkWorkitemRef(ctx, pm.root, l) },
+		history: func(branch string) bool {
+			return mergedByHistory(ctx, pm.projectPath, pm.tips[branch], pm.prePull, pm.postRef)
+		},
+	}
 	defaultRef := "the default branch"
 	for _, m := range pending {
 		if pm.equivalent[m.branch] {
 			continue
 		}
-		ref, landedRefs, err := landed.LandedRefs(ctx, pm.projectPath)
+		ref, landedRefs, err := landed.LandedRefs(ctx, pm.projectPath, campaignID)
 		if err != nil {
-			_, _ = fmt.Fprintf(out, "%s merge facts: could not read tagged commits (%v); only equivalence-proven merges are recorded\n", ui.WarningIcon(), err)
+			_, _ = fmt.Fprintf(out, "%s merge facts: could not read tagged commits (%v); tags are not used as proof\n", ui.WarningIcon(), err)
 		}
 		if ref != "" {
 			defaultRef = ref
 		}
-		refs = landedRefs
+		proof.landedRefs = landedRefs
 		break
 	}
-	proven, unproven := proveMerges(pending, pm.equivalent, refs, func(l links.Link) string { return linkWorkitemRef(ctx, pm.root, l) })
+	proven, unproven := proveMerges(pending, proof)
 	for _, m := range unproven {
-		_, _ = fmt.Fprintf(out, "  no merge recorded for %s on link %s: no workitem-tagged commits on %s\n", m.branch, m.link.ID, defaultRef)
+		_, _ = fmt.Fprintf(out, "  no merge recorded for %s on link %s: no merge commit, pulled commits, or workitem-tagged commits show its own work on %s\n", m.branch, m.link.ID, defaultRef)
 	}
 	return proven
 }

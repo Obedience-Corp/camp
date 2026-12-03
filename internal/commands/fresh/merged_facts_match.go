@@ -105,22 +105,40 @@ func mergeEquivalentBranches(results []prune.Result) map[string]bool {
 	return out
 }
 
+// mergeProof is the evidence a pruned branch's merge can rest on. history,
+// when set, reports git-graph proof for a branch: see mergedByHistory.
+type mergeProof struct {
+	equivalent map[string]bool
+	landedRefs map[string]landed.LandedRef
+	refOf      func(links.Link) string
+	history    func(branch string) bool
+}
+
 // proveMerges keeps a match only when the deletion proves work merged: prune
-// saw equivalence, or the link's workitem has tagged commits on the default
-// branch. A tip that is merely an ancestor may be a branch with no commits.
-func proveMerges(pending []prunedLinkMerge, equivalent map[string]bool, landedRefs map[string]landed.LandedRef, refOf func(links.Link) string) (proven, unproven []prunedLinkMerge) {
+// saw equivalence, the link's workitem has tagged commits on the default
+// branch, or git history shows the branch's own commits arriving there. A tip
+// that is merely an ancestor may be a branch with no commits.
+func proveMerges(pending []prunedLinkMerge, p mergeProof) (proven, unproven []prunedLinkMerge) {
 	for _, m := range pending {
-		if equivalent[m.branch] {
-			proven = append(proven, m)
-			continue
-		}
-		if ref := refOf(m.link); ref != "" && landedRefs[ref].Count > 0 {
+		if p.proves(m) {
 			proven = append(proven, m)
 			continue
 		}
 		unproven = append(unproven, m)
 	}
 	return proven, unproven
+}
+
+func (p mergeProof) proves(m prunedLinkMerge) bool {
+	if p.equivalent[m.branch] {
+		return true
+	}
+	if p.refOf != nil {
+		if ref := p.refOf(m.link); ref != "" && p.landedRefs[ref].Count > 0 {
+			return true
+		}
+	}
+	return p.history != nil && p.history(m.branch)
 }
 
 // prunedLinkMerge is one worktree link row whose branch prune just deleted.

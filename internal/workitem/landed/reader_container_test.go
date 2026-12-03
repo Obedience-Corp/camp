@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	tagDirect = "WI-c0ffee"
-	tagSquash = "WI-5a5a5a"
-	tagOpen   = "WI-0be11e"
+	testCampaignID = "8deed8b4-442e-42eb-837f-15e4f7200572"
+	tagDirect      = "WI-c0ffee"
+	tagSquash      = "WI-5a5a5a"
+	tagOpen        = "WI-0be11e"
 )
 
 type readerFixture struct {
@@ -85,7 +87,7 @@ func setupReaderFixture(t *testing.T) readerFixture {
 
 func TestGitReader_LandedUnlandedAndWorktrees(t *testing.T) {
 	fx := setupReaderFixture(t)
-	facts, err := GitReader{Root: fx.root}.Read(context.Background(), "projects/sdk")
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +119,9 @@ func TestGitReader_LandedUnlandedAndWorktrees(t *testing.T) {
 	if tip := wt("fresh-start"); !tip.MergedIntoDefault || tip.Branch != "fresh-start" {
 		t.Errorf("fresh-start worktree = %+v, want an ancestor tip", tip)
 	}
+	if !facts.Unmerged["feat/more"] || facts.Unmerged["done"] || facts.Unmerged["fresh-start"] || facts.Unmerged["main"] {
+		t.Errorf("unmerged = %v, want only feat/more", facts.Unmerged)
+	}
 }
 
 func TestGitReader_RemovedWorktreeIsNotListed(t *testing.T) {
@@ -124,7 +129,7 @@ func TestGitReader_RemovedWorktreeIsNotListed(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(fx.root, "projects", "worktrees", "sdk", "more")); err != nil {
 		t.Fatal(err)
 	}
-	facts, err := GitReader{Root: fx.root}.Read(context.Background(), "projects/sdk")
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +153,7 @@ func TestLocalDefaultRef_FallbacksAndMissing(t *testing.T) {
 	if ref, err := git.LocalDefaultRef(ctx, bare); !errors.Is(err, git.ErrNoDefaultRef) {
 		t.Errorf("no default ref: ref=%q err=%v, want ErrNoDefaultRef", ref, err)
 	}
-	if _, err := (GitReader{Root: fx.root}).Read(ctx, "trunk-only"); !errors.Is(err, git.ErrNoDefaultRef) {
+	if _, err := (GitReader{Root: fx.root, CampaignID: testCampaignID}).Read(ctx, "trunk-only"); !errors.Is(err, git.ErrNoDefaultRef) {
 		t.Errorf("Read must report the missing ref rather than guess, got %v", err)
 	}
 }
@@ -158,7 +163,7 @@ func TestGitReader_CancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	started := time.Now()
-	_, err := GitReader{Root: fx.root}.Read(ctx, "projects/sdk")
+	_, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(ctx, "projects/sdk")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -182,7 +187,7 @@ func (r slowRepoReader) Read(ctx context.Context, repo string) (RepoFacts, error
 
 func TestReadAll_TimeoutLeavesOtherRealReposRead(t *testing.T) {
 	fx := setupReaderFixture(t)
-	reader := slowRepoReader{inner: GitReader{Root: fx.root}, slow: "projects/stuck"}
+	reader := slowRepoReader{inner: GitReader{Root: fx.root, CampaignID: testCampaignID}, slow: "projects/stuck"}
 	facts, err := ReadAll(context.Background(), reader, []string{"projects/stuck", "projects/sdk"}, ReadOptions{Timeout: 2 * time.Second, Workers: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +208,7 @@ func TestGitReader_NeverTouchesTheRemote(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "ext")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 
-	facts, err := GitReader{Root: fx.root}.Read(context.Background(), "projects/sdk")
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +235,7 @@ func TestGitReader_PushedBranchWithoutLocalRefIsUnlanded(t *testing.T) {
 	gitIn(t, fx.repo, "branch", "-q", "-D", "pushed-only")
 	gitIn(t, fx.repo, "fetch", "-q", "origin")
 
-	facts, err := GitReader{Root: fx.root}.Read(context.Background(), "projects/sdk")
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +248,51 @@ func TestGitReader_PushedBranchWithoutLocalRefIsUnlanded(t *testing.T) {
 				t.Errorf("%s reported on %s, which is the default branch", ref, b)
 			}
 		}
+	}
+}
+
+func TestGitReader_OtherCampTagsDoNotCount(t *testing.T) {
+	fx := setupReaderFixture(t)
+	const shared = "WI-5ba7ed"
+	commitFile(t, fx.repo, "theirs.txt", "[obey-campaign:0ddba11a-"+shared+"] another camp's work")
+	gitIn(t, fx.repo, "push", "-q", "origin", "main")
+	gitIn(t, fx.repo, "fetch", "-q", "origin")
+
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := facts.Landed[shared]; ok {
+		t.Errorf("another camp's tag on a colliding ref counted as landed: %+v", got)
+	}
+	if facts.Landed[tagDirect].Count != 1 {
+		t.Errorf("this camp's tag must still count: %+v", facts.Landed[tagDirect])
+	}
+}
+
+// A direct (non-symbolic) origin/HEAD falls back to origin/main as the default
+// ref and must not report its commits as an unmerged origin/HEAD branch.
+func TestGitReader_DirectOriginHEADIsNotABranch(t *testing.T) {
+	fx := setupReaderFixture(t)
+	const tagStray = "WI-57a7e0"
+	gitIn(t, fx.repo, "checkout", "-q", "--detach")
+	commitFile(t, fx.repo, "stray.txt", tagged(tagStray, "stray work"))
+	stray := strings.TrimSpace(gitIn(t, fx.repo, "rev-parse", "HEAD"))
+	gitIn(t, fx.repo, "checkout", "-q", "main")
+	gitIn(t, fx.repo, "remote", "set-head", "origin", "--delete")
+	gitIn(t, fx.repo, "update-ref", "--no-deref", "refs/remotes/origin/HEAD", stray)
+
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if facts.DefaultRef != "origin/main" {
+		t.Fatalf("default ref = %q, want origin/main", facts.DefaultRef)
+	}
+	if got := facts.Unlanded[tagStray]; len(got) != 0 {
+		t.Errorf("origin/HEAD read as a branch: unlanded = %v", got)
+	}
+	if facts.Unmerged["origin/HEAD"] {
+		t.Error("origin/HEAD read as an unmerged branch")
 	}
 }

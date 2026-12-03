@@ -46,7 +46,10 @@ type RepoFacts struct {
 	Unlanded   map[string][]string
 	// Worktrees is keyed by campaign-relative path and omits prunable entries.
 	Worktrees map[string]WorktreeTip
-	Err       error
+	// Unmerged names local branches ("b") and origin refs ("origin/b") with
+	// commits that are not on DefaultRef.
+	Unmerged map[string]bool
+	Err      error
 }
 
 // Evidence.Key is what decline memory compares: it changes only when newer

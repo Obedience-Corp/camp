@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/Obedience-Corp/camp/internal/campaign"
@@ -92,6 +93,9 @@ func landedCandidates(items []wkitem.WorkItem, handled map[string]bool) []wkitem
 		}
 		out = append(out, item)
 	}
+	// Ask in path order, so the prompt sequence does not depend on discovery
+	// order and repeats run to run.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].RelativePath < out[j].RelativePath })
 	return out
 }
 
@@ -274,5 +278,5 @@ func planLandedFor(ctx context.Context, work *sweepWork, mode string) (landedPla
 	if mode == FreshSweepModeOff {
 		return landedPlan{}, nil
 	}
-	return planLandedPass(ctx, work.cfg, work.root, work.items, handledKeys(work), landed.GitReader{Root: work.root})
+	return planLandedPass(ctx, work.cfg, work.root, work.items, handledKeys(work), landed.GitReader{Root: work.root, CampaignID: work.cfg.ID})
 }

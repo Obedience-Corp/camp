@@ -44,6 +44,17 @@ func TestLandedCandidates(t *testing.T) {
 	}
 }
 
+func TestLandedCandidates_AskInPathOrder(t *testing.T) {
+	items := []wkitem.WorkItem{
+		{Key: "b", WorkflowType: wkitem.WorkflowTypeDesign, RelativePath: "workflow/design/skip-me"},
+		{Key: "a", WorkflowType: wkitem.WorkflowTypeDesign, RelativePath: "workflow/design/promote-me"},
+	}
+	got := landedCandidates(items, nil)
+	if len(got) != 2 || got[0].Key != "a" || got[1].Key != "b" {
+		t.Errorf("order = %+v, want promote-me then skip-me", got)
+	}
+}
+
 func scopeIn(path string, state landed.ScopeState, reason string) landed.Scope {
 	return landed.Scope{Link: links.Link{Scope: links.LinkScope{Path: path}}, Repo: path, State: state, Reason: reason}
 }

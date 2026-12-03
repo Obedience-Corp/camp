@@ -1723,12 +1723,17 @@ Two fresh.yaml settings decide what happens to workitems whose work looks done:
                      Skip is remembered until newer work lands. Only items
                      with a primary link are checked ('camp workitem link'):
                      tagged commits alone do not say which repositories hold
-                     an item's work.
+                     an item's work. Items whose workflow run is active, or
+                     whose latest run has not completed, are skipped: their
+                     own loop says they are still in progress.
 
 When prune deletes a linked worktree's branch and the deletion proves work
-merged (a squash or patch-id match, a merged pull request head, or the item's
-tagged commits on the default branch), camp records the merge on that link,
-whatever merged_workitems says: that is a fact, not a decision.
+merged, camp records the merge on that link, whatever merged_workitems says:
+that is a fact, not a decision. Proof is a squash or patch-id match, a merged
+pull request head, the item's tagged commits on the default branch, a merge
+commit on the default branch whose side parent is the branch tip, or a tip
+that arrived with this run's pull. A branch with no commits of its own is
+not proof. Only tags carrying this camp's id count.
 
 completed_runs asks rather than sweeps because a completed workflow run is not
 the same claim for every kind of work. For a bug or a chore the loop was the
@@ -11855,8 +11860,11 @@ prune), the item is listed with its promote command, or asked about with
 An item with something landed and something still open is listed as held, with
 the reason. A design whose run completed with nothing landed is reported as
 awaiting implementation. Only items with a primary link (camp workitem link) are
-checked: tagged commits alone do not say which repositories hold an item's work.
-merged_workitems in fresh.yaml set to off turns the landed pass off.
+checked: tagged commits alone do not say which repositories hold an item's work,
+and only tags carrying this camp's id count. Items whose workflow run is active,
+or whose latest run has not completed, are skipped: their own loop says they are
+still in progress. merged_workitems in fresh.yaml set to off turns the landed
+pass off.
 Festivals are excluded, and intents only take part in the landed pass.
 
 Each item moves independently: a failure on one (dirty git state, a path

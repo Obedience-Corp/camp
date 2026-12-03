@@ -13,7 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const landedTagCampaign = "8deed8b4"
+// campTagID is the short camp id tags carry, read from the camp that
+// contains dir. Only tags with this camp's id count as landed evidence.
+func campTagID(t *testing.T, tc *TestContainer, dir string) string {
+	t.Helper()
+	id := strings.TrimSpace(tc.Shell(t, `d=`+dir+`
+while [ "$d" != / ] && [ ! -f "$d/.campaign/campaign.yaml" ]; do d=$(dirname "$d"); done
+sed -n 's/^id: *//p' "$d/.campaign/campaign.yaml"`))
+	require.GreaterOrEqual(t, len(id), 8, "camp id for %s", dir)
+	return id[:8]
+}
 
 type ndjsonEvent struct {
 	Type   string `json:"type"`
@@ -90,7 +99,7 @@ printf '%[3]s\n' >> %[1]s/%[3]s.txt
 git -C %[1]s add .
 git -C %[1]s commit -q -m '[obey-campaign:%[4]s-%[2]s] %[3]s'
 git -C %[1]s push -q origin main
-`, projectDir, ref, name, landedTagCampaign))
+`, projectDir, ref, name, campTagID(t, tc, projectDir)))
 }
 
 // setupLandedDesign is a design with a completed run, primary-linked to
@@ -247,7 +256,7 @@ git -C %[1]s/%[3]s add .
 git -C %[1]s/%[3]s commit -q -m '[obey-campaign:%[5]s-%[4]s] work on %[2]s'
 git -C %[1]s/projects/%[2]s merge -q --no-ff -m 'merge feat-%[2]s' feat-%[2]s
 git -C %[1]s/projects/%[2]s push -q origin main
-`, campaignPath, p, wt, ref, landedTagCampaign))
+`, campaignPath, p, wt, ref, campTagID(t, tc, campaignPath)))
 		out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--worktree", wt)
 		require.NoError(t, err, "link: %s", out)
 	}
@@ -361,7 +370,7 @@ git -C %[1]s/%[3]s add .
 git -C %[1]s/%[3]s -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m '[obey-campaign:%[5]s-%[4]s] proto work'
 git -C %[2]s -c user.email=t@t -c user.name=t merge -q --no-ff -m 'merge feat-p' feat-p
 GIT_ALLOW_PROTOCOL=file git -C %[2]s push -q origin main
-`, campaignPath, protosDir, wtRel, ref, landedTagCampaign))
+`, campaignPath, protosDir, wtRel, ref, campTagID(t, tc, campaignPath)))
 	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-spec-fixed", "--worktree", wtRel)
 	require.NoError(t, err, "link: %s", out)
 	t.Logf("link output:\n%s", out)

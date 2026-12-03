@@ -16,9 +16,11 @@ type FactsReader interface {
 	Read(ctx context.Context, repo string) (RepoFacts, error)
 }
 
-// GitReader reads already-fetched local refs only.
+// GitReader reads already-fetched local refs only. Only tags carrying
+// CampaignID count, so another camp sharing a repository cannot settle an item.
 type GitReader struct {
-	Root string
+	Root       string
+	CampaignID string
 }
 
 const (
@@ -34,26 +36,29 @@ func (r GitReader) Read(ctx context.Context, repo string) (RepoFacts, error) {
 		return RepoFacts{}, err
 	}
 	facts := RepoFacts{DefaultRef: defaultRef}
-	if facts.Landed, err = readLanded(ctx, abs, defaultRef); err != nil {
+	if facts.Landed, err = readLanded(ctx, abs, r.CampaignID, defaultRef); err != nil {
 		return RepoFacts{}, err
 	}
-	if facts.Unlanded, err = readUnlanded(ctx, abs, defaultRef); err != nil {
+	if facts.Unlanded, err = readUnlanded(ctx, abs, r.CampaignID, defaultRef); err != nil {
 		return RepoFacts{}, err
 	}
-	if facts.Worktrees, err = readWorktrees(ctx, r.Root, abs, defaultRef); err != nil {
+	if facts.Unmerged, err = unmergedRefs(ctx, abs, defaultRef); err != nil {
+		return RepoFacts{}, err
+	}
+	if facts.Worktrees, err = readWorktrees(ctx, r.Root, abs, defaultRef, facts.Unmerged); err != nil {
 		return RepoFacts{}, err
 	}
 	return facts, nil
 }
 
-// LandedRefs reads the tagged commits on a repository's local default ref,
-// addressed by absolute path. It never fetches.
-func LandedRefs(ctx context.Context, repo string) (string, map[string]LandedRef, error) {
+// LandedRefs reads this camp's tagged commits on a repository's local default
+// ref, addressed by absolute path. It never fetches.
+func LandedRefs(ctx context.Context, repo, campaignID string) (string, map[string]LandedRef, error) {
 	defaultRef, err := git.LocalDefaultRef(ctx, repo)
 	if err != nil {
 		return "", nil, err
 	}
-	refs, err := readLanded(ctx, repo, defaultRef)
+	refs, err := readLanded(ctx, repo, campaignID, defaultRef)
 	return defaultRef, refs, err
 }
 
@@ -64,8 +69,8 @@ type logEntry struct {
 	refs   []string
 }
 
-func readLanded(ctx context.Context, repo, defaultRef string) (map[string]LandedRef, error) {
-	entries, err := taggedLog(ctx, repo, defaultRef)
+func readLanded(ctx context.Context, repo, campaignID, defaultRef string) (map[string]LandedRef, error) {
+	entries, err := taggedLog(ctx, repo, campaignID, defaultRef)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +90,9 @@ func readLanded(ctx context.Context, repo, defaultRef string) (map[string]Landed
 
 // readUnlanded reads local branches and origin's remote-tracking refs, so a
 // pushed branch with no local ref still holds its item. It never fetches.
-func readUnlanded(ctx context.Context, repo, defaultRef string) (map[string][]string, error) {
-	entries, err := taggedLog(ctx, repo, "--source", "--branches", "--exclude=refs/remotes/origin/HEAD", "--remotes=origin", "--not", defaultRef)
+// --exclude patterns for --remotes are relative to refs/remotes/.
+func readUnlanded(ctx context.Context, repo, campaignID, defaultRef string) (map[string][]string, error) {
+	entries, err := taggedLog(ctx, repo, campaignID, "--source", "--branches", "--exclude=origin/HEAD", "--remotes=origin", "--not", defaultRef)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +113,7 @@ func readUnlanded(ctx context.Context, repo, defaultRef string) (map[string][]st
 
 // taggedLog uses --grep only as a prefilter: a commit counts for a ref only
 // when its subject or a body line carries a parseable campaign tag.
-func taggedLog(ctx context.Context, repo string, revs ...string) ([]logEntry, error) {
+func taggedLog(ctx context.Context, repo, campaignID string, revs ...string) ([]logEntry, error) {
 	args := append([]string{"log", "--grep=WI-", logFormat}, revs...)
 	out, err := git.Output(ctx, repo, args...)
 	if err != nil {
@@ -119,7 +125,7 @@ func taggedLog(ctx context.Context, repo string, revs ...string) ([]logEntry, er
 		if len(fields) < 5 || fields[0] == "" {
 			continue
 		}
-		refs := TagRefs(fields[3], fields[4])
+		refs := TagRefs(campaignID, fields[3], fields[4])
 		if len(refs) == 0 {
 			continue
 		}
@@ -129,13 +135,18 @@ func taggedLog(ctx context.Context, repo string, revs ...string) ([]logEntry, er
 	return entries, nil
 }
 
-// TagRefs returns the distinct workitem refs carried by a commit's subject and
-// by body lines, which is where squash merges list the original subjects.
-func TagRefs(subject, body string) []string {
+// TagRefs returns the distinct workitem refs that this camp's tags carry in a
+// commit's subject and body lines, which is where squash merges list the
+// original subjects.
+func TagRefs(campaignID, subject, body string) []string {
 	seen := map[string]bool{}
 	var refs []string
 	add := func(line string) {
-		ref := git.ParseTag(strings.TrimLeft(strings.TrimSpace(line), "*-+ \t")).WorkitemRef
+		tag := git.ParseTag(strings.TrimLeft(strings.TrimSpace(line), "*-+ \t"))
+		if !git.TagFromCampaign(tag, campaignID) {
+			return
+		}
+		ref := tag.WorkitemRef
 		if ref != "" && !seen[ref] {
 			seen[ref] = true
 			refs = append(refs, ref)
@@ -148,14 +159,10 @@ func TagRefs(subject, body string) []string {
 	return refs
 }
 
-func readWorktrees(ctx context.Context, root, repo, defaultRef string) (map[string]WorktreeTip, error) {
+func readWorktrees(ctx context.Context, root, repo, defaultRef string, unmerged map[string]bool) (map[string]WorktreeTip, error) {
 	entries, err := worktree.NewGitWorktree(repo).List(ctx)
 	if err != nil {
 		return nil, camperrors.Wrapf(err, "list worktrees in %s", repo)
-	}
-	merged, err := mergedBranches(ctx, repo, defaultRef)
-	if err != nil {
-		return nil, err
 	}
 	out := map[string]WorktreeTip{}
 	for _, e := range entries {
@@ -165,7 +172,7 @@ func readWorktrees(ctx context.Context, root, repo, defaultRef string) (map[stri
 		tip := WorktreeTip{Head: e.Commit}
 		if !e.IsDetached {
 			tip.Branch = e.Branch
-			tip.MergedIntoDefault = merged[e.Branch]
+			tip.MergedIntoDefault = !unmerged[e.Branch]
 		} else if tip.MergedIntoDefault, err = git.IsAncestor(ctx, repo, e.Commit, defaultRef); err != nil {
 			return nil, err
 		}
@@ -174,18 +181,22 @@ func readWorktrees(ctx context.Context, root, repo, defaultRef string) (map[stri
 	return out, nil
 }
 
-func mergedBranches(ctx context.Context, repo, defaultRef string) (map[string]bool, error) {
-	out, err := git.Output(ctx, repo, "for-each-ref", "--merged="+defaultRef, "--format=%(refname:short)", "refs/heads")
+// unmergedRefs names the local branches and origin's remote-tracking refs
+// holding commits that are not on the default ref: "b" and "origin/b".
+func unmergedRefs(ctx context.Context, repo, defaultRef string) (map[string]bool, error) {
+	out, err := git.Output(ctx, repo, "for-each-ref", "--no-merged="+defaultRef, "--format=%(refname)", "refs/heads", "refs/remotes/origin")
 	if err != nil {
-		return nil, camperrors.Wrapf(err, "list branches merged into %s", defaultRef)
+		return nil, camperrors.Wrapf(err, "list branches not merged into %s", defaultRef)
 	}
-	merged := map[string]bool{}
-	for _, b := range strings.Split(out, "\n") {
-		if b = strings.TrimSpace(b); b != "" {
-			merged[b] = true
+	unmerged := map[string]bool{}
+	for _, ref := range strings.Split(out, "\n") {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || ref == "refs/remotes/origin/HEAD" {
+			continue
 		}
+		unmerged[strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")] = true
 	}
-	return merged, nil
+	return unmerged, nil
 }
 
 func campaignRel(root, abs string) string {

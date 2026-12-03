@@ -91,12 +91,20 @@ func TestTagRefs(t *testing.T) {
 		{"squash body bullets", "pi adapter (#565)", "* [obey-campaign:8deed8b4-WI-c698b0] pi: adapter\n\n* [obey-campaign:8deed8b4-WI-0e212d] other\n* [obey-campaign:8deed8b4-WI-c698b0] fix", []string{"WI-c698b0", "WI-0e212d"}},
 		{"prose mention is not a tag", "Update README (#9)", "Tracks WI-87f1f0. See [WI-d809ee](https://example)", nil},
 		{"untagged", "plain commit", "", nil},
+		{"another camp's tag on the same ref is not ours", "[obey-campaign:0ddba11a-WI-c698b0] collision", "* [other:0ddba11a-WI-0e212d] squashed", nil},
+		{"only this camp's tags in a mixed squash body", "mixed (#7)", "* [obey-campaign:0ddba11a-WI-0e212d] theirs\n* [obey-campaign:8deed8b4-WI-c698b0] ours", []string{"WI-c698b0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := TagRefs(tt.subject, tt.body); !reflect.DeepEqual(got, tt.want) {
+			if got := TagRefs("8deed8b4-442e-42eb-837f-15e4f7200572", tt.subject, tt.body); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("TagRefs = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestTagRefs_CampWithoutIDMatchesNothing(t *testing.T) {
+	if got := TagRefs("", "[obey-campaign:8deed8b4-WI-c698b0] work", ""); got != nil {
+		t.Errorf("TagRefs with no camp id = %v, want nil", got)
 	}
 }

@@ -329,7 +329,10 @@ after tier 1, and after `camp workitem sweep`. It reads local git only (it never
 fetches) for every active workitem with `role: primary` links. Each linked
 project or worktree is settled when its work is on the default branch: WI-
 tagged commits there (including squash bodies that list them), a worktree
-branch that is an ancestor of it, or a merge recorded at prune. When every
+branch that is an ancestor of it, or a merge recorded at prune. Only tags
+carrying this camp's id count, so another camp sharing a repository cannot
+settle an item. A linked directory that exists but is not a checkout of its
+repository settles only on a recorded merge. When every
 primary link is settled the item is inferred done, which never promotes on its
 own: `prompt` asks on a TTY and reports otherwise, `report` prints the exact
 promote command, `off` reads no git at all.
@@ -356,10 +359,13 @@ promote command, `off` reads no git at all.
 Prune records a merged branch it deletes on the worktree link for that branch,
 as a `merged:` block in `.campaign/workitems/links.yaml`, whatever
 `merged_workitems` says, when the deletion proves work merged: a squash or
-patch-id match, a merged pull request head, or the item's tagged commits on the
-default branch. A branch that is only an ancestor of the default branch (for
-example one that never had a commit) records nothing. The fact counts only once
-the worktree is gone. Recording a fact is not a decision; `camp fresh` prints
+patch-id match, a merged pull request head, the item's tagged commits on the
+default branch, a merge commit on the default branch whose side parent is the
+branch tip, or a tip that arrived with this run's pull. A branch that is only
+an ancestor of the default branch (for example one that never had a commit)
+records nothing. The fact counts only once the worktree is gone, and not while
+the branch, locally or on `origin`, still holds commits off the default
+branch. Recording a fact is not a decision; `camp fresh` prints
 `recorded merge of <branch> on link <id>`, and `--dry-run` writes nothing.
 
 `camp workitem sweep` performs the same tier-1 work and landed pass outside a

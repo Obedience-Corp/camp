@@ -174,7 +174,7 @@ func TestProveMerges_AncestryAloneProvesNothing(t *testing.T) {
 		{link: wtLink("empty", "p3"), branch: "never-committed"},
 		{link: wtLink("unmarked", "p4"), branch: "unmarked"},
 	}
-	proven, unproven := proveMerges(pending, map[string]bool{"squashed": true}, refs, refOf)
+	proven, unproven := proveMerges(pending, mergeProof{equivalent: map[string]bool{"squashed": true}, landedRefs: refs, refOf: refOf})
 	got := matchedIDs(proven)
 	if len(got) != 2 || got["squashed"] == "" || got["landed"] == "" {
 		t.Errorf("proven = %v, want squashed and landed", got)
@@ -182,8 +182,23 @@ func TestProveMerges_AncestryAloneProvesNothing(t *testing.T) {
 	if len(unproven) != 2 {
 		t.Errorf("unproven = %+v, want the empty and unmarked branches", unproven)
 	}
-	if p, _ := proveMerges(pending[2:3], nil, nil, refOf); len(p) != 0 {
+	if p, _ := proveMerges(pending[2:3], mergeProof{refOf: refOf}); len(p) != 0 {
 		t.Error("with no landed refs read, an ancestry deletion must not be recorded")
+	}
+}
+
+func TestProveMerges_HistoryProvesUntaggedWork(t *testing.T) {
+	pending := []prunedLinkMerge{
+		{link: wtLink("merged", "p1"), branch: "no-ff"},
+		{link: wtLink("idle", "p2"), branch: "untouched"},
+	}
+	proof := mergeProof{history: func(b string) bool { return b == "no-ff" }}
+	proven, unproven := proveMerges(pending, proof)
+	if got := matchedIDs(proven); len(got) != 1 || got["merged"] == "" {
+		t.Errorf("proven = %v, want only the history-proven branch", got)
+	}
+	if len(unproven) != 1 || unproven[0].branch != "untouched" {
+		t.Errorf("unproven = %+v, want the untouched branch", unproven)
 	}
 }
 

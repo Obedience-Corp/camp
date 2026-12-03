@@ -33,7 +33,7 @@ func mergeAndPruneBranch(t *testing.T, tc *TestContainer, projectDir, branch, re
 	t.Helper()
 	subject := "work on " + branch
 	if ref != "" {
-		subject = "[obey-campaign:" + landedTagCampaign + "-" + ref + "] " + subject
+		subject = "[obey-campaign:" + campTagID(t, tc, projectDir) + "-" + ref + "] " + subject
 	}
 	tc.Shell(t, fmt.Sprintf(`
 set -e
@@ -152,7 +152,7 @@ git -C %[1]s/%[3]s add .
 git -C %[1]s/%[3]s commit -m '[obey-campaign:%[5]s-%[4]s] work on feat/campaign-ledger-emission'
 git -C %[2]s merge --no-ff -m 'merge feat/campaign-ledger-emission' feat/campaign-ledger-emission
 git -C %[2]s push origin main
-`, campaignPath, projectDir, wtRel, ref, landedTagCampaign))
+`, campaignPath, projectDir, wtRel, ref, campTagID(t, tc, campaignPath)))
 	out, err := tc.RunCampInDir(campaignPath, "workitem", "link", "design-ledger-emission", "--worktree", wtRel)
 	require.NoError(t, err, "link: %s", out)
 	commitFixture(t, tc, campaignPath)

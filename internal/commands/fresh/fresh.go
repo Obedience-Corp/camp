@@ -115,6 +115,10 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		freshRow("Checkout "+defaultBranch, "done", ui.StatusSuccess)
 	}
 
+	// The default before this run's pull: a pruned branch whose tip arrives
+	// with the pull was merged now, which proves its work without a tag.
+	prePullSHA := commitSHA(ctx, path, syncState.baseRef)
+
 	// Step 2: Fetch once, then either sync detached at origin/<default> or
 	// reconcile the checked-out local default branch. When local commits exist,
 	// reconciliation first creates a recovery branch and only then resets.
@@ -157,10 +161,13 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		// Record branch → worktree path before prune deletes the branch and
 		// detaches/removes the worktree, so merge facts land on the right link.
 		campRoot := campaignRootFor(ctx, opts)
-		var branchPaths map[string]string
+		var branchPaths, branchTips map[string]string
 		var branchPathsErr error
 		if campRoot != "" {
 			branchPaths, branchPathsErr = listWorktreeBranchPaths(ctx, campRoot, path)
+			if tips, err := localBranchTips(ctx, path); err == nil {
+				branchTips = tips
+			}
 		}
 		pruneOpts := prune.Options{
 			DryRun:        opts.dryRun,
@@ -234,7 +241,9 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		recordPrunedMerges(ctx, os.Stdout, pruneMerge{
 			root: campRoot, projectPath: path, deleted: deletedNames,
 			equivalent:  mergeEquivalentBranches(pr.Results),
-			branchPaths: branchPaths, branchPathsErr: branchPathsErr, dryRun: opts.dryRun,
+			branchPaths: branchPaths, branchPathsErr: branchPathsErr,
+			tips: branchTips, prePull: prePullSHA, postRef: pruneOpts.BaseRef,
+			dryRun: opts.dryRun,
 		})
 	}
 

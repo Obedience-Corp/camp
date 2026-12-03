@@ -76,7 +76,9 @@ func repoFacts(in Input, repo string) (RepoFacts, string, bool) {
 
 // classifyWorktree proves own work by evidence: a live checkout at the link
 // path is judged by its tip and the item's tagged commits, and a recorded
-// merge fact counts only once git no longer lists that checkout.
+// merge fact counts only once git no longer lists that checkout. A directory
+// that is not a checkout settles only on a fact: its tags prove nothing about
+// that directory.
 func classifyWorktree(in Input, l links.Link) Scope {
 	repo := RepoFor(in.Layout, l.Scope)
 	s := Scope{Link: l, Repo: repo}
@@ -92,17 +94,29 @@ func classifyWorktree(in Input, l links.Link) Scope {
 		return withState(s, ScopeOpen, unlandedReason(branches, ref))
 	}
 	if m := l.Merged; m != nil {
-		s.Evidence = Evidence{Key: "merged:" + l.ID + "@" + m.At.UTC().Format(time.RFC3339), At: m.At}
-		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged %s", m.Branch, m.At.UTC().Format("2006-01-02")))
+		return classifyMergeFact(s, facts, l.ID, *m)
+	}
+	if in.ExistingDirs[path] {
+		return withState(s, ScopeUnknown, "directory is not a checkout of "+repo)
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
 		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
 		return withState(s, ScopeSettled, fmt.Sprintf("worktree removed; %s on %s", commitCount(landed.Count, ref), facts.DefaultRef))
 	}
-	if in.ExistingDirs[path] {
-		return withState(s, ScopeUnknown, "directory is not a checkout of "+repo)
-	}
 	return withState(s, ScopeUnknown, "worktree removed with no recorded merge")
+}
+
+// classifyMergeFact settles on a recorded merge unless the fact's branch,
+// locally or on origin, still holds commits off the default ref: work added
+// after the fact was recorded.
+func classifyMergeFact(s Scope, facts RepoFacts, linkID string, m links.LinkMerge) Scope {
+	for _, b := range []string{m.Branch, "origin/" + m.Branch} {
+		if m.Branch != "" && facts.Unmerged[b] {
+			return withState(s, ScopeOpen, fmt.Sprintf("branch %s has unmerged commits", b))
+		}
+	}
+	s.Evidence = Evidence{Key: "merged:" + linkID + "@" + m.At.UTC().Format(time.RFC3339), At: m.At}
+	return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged %s", m.Branch, m.At.UTC().Format("2006-01-02")))
 }
 
 // classifyLiveWorktree: an unmerged tip is open; a tip on the default branch
