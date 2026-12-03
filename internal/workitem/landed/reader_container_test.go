@@ -471,3 +471,37 @@ func TestProbeScopeDirs_AbsolutePathOutsideCamp(t *testing.T) {
 		t.Error("a directory without .git is not residue")
 	}
 }
+
+// An uninitialized submodule is an empty directory inside the camp repo. Git
+// would answer from the camp root, whose own tagged commits must not read as
+// the project's landed work.
+func TestGitReader_UninitializedSubmoduleIsNotReadFromTheCampRepo(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q", "-b", "main")
+	gitIn(t, root, "config", "commit.gpgsign", "false")
+	commitFile(t, root, "design.md", tagged(tagDirect, "write the design doc"))
+	sdk := filepath.Join(root, "projects", "sdk")
+	if err := os.MkdirAll(sdk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reader := GitReader{Root: root, CampaignID: testCampaignID}
+	if _, err := reader.Read(context.Background(), "projects/sdk"); err == nil || !strings.Contains(err.Error(), "not a git checkout") {
+		t.Fatalf("Read of an empty directory inside the camp repo: err = %v, want not a git checkout", err)
+	}
+	if _, _, err := LandedRefs(context.Background(), sdk, testCampaignID); err == nil {
+		t.Fatal("LandedRefs of an empty directory inside the camp repo must fail")
+	}
+
+	facts, err := ReadAll(context.Background(), reader, []string{"projects/sdk"}, ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Classify(Input{
+		Aliases: map[string]bool{tagDirect: true},
+		Links:   []links.Link{{ID: "l1", Scope: links.LinkScope{Kind: links.ScopeProject, Path: "projects/sdk"}, Role: links.RolePrimary}},
+		Facts:   facts,
+	})
+	if v.State != VerdictUnknown {
+		t.Fatalf("verdict = %s (%+v), want unknown", v.State, v.Scopes)
+	}
+}

@@ -119,7 +119,7 @@ func classifyMergeFact(s Scope, facts RepoFacts, linkID string, m links.LinkMerg
 			return withState(s, ScopeOpen, fmt.Sprintf("branch %s has unmerged commits", b))
 		}
 	}
-	s.Evidence = Evidence{Key: "merged:" + linkID + "@" + m.At.UTC().Format(time.RFC3339), At: m.At}
+	s.Evidence = Evidence{Key: "merged:" + linkID + "@" + m.At.UTC().Format(time.RFC3339)}
 	return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged %s", m.Branch, m.At.UTC().Format("2006-01-02")))
 }
 
@@ -210,26 +210,30 @@ func verdictFrom(scopes []Scope) Verdict {
 		}
 	}
 	if v.State == VerdictSettled {
-		v.Evidence = newestEvidence(scopes).Key
+		v.Evidence = evidenceKey(scopes)
 	}
 	return v
 }
 
-func newestEvidence(scopes []Scope) Evidence {
-	var best Evidence
+// evidenceKey joins every settled scope's key, so new work in any one repo
+// changes it, whatever that work's committer date.
+func evidenceKey(scopes []Scope) string {
+	seen := map[string]bool{}
+	var keys []string
 	for _, s := range scopes {
-		e := s.Evidence
-		if e.At.After(best.At) || (e.At.Equal(best.At) && e.Key > best.Key) {
-			best = e
+		if k := s.Evidence.Key; k != "" && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
 		}
 	}
-	return best
+	sort.Strings(keys)
+	return strings.Join(keys, ",")
 }
 
 // landedEvidence keys on the newest SHA and the commit count, so work that
 // lands with an older committer date still changes the key and re-asks.
 func landedEvidence(l LandedRef) Evidence {
-	return Evidence{Key: fmt.Sprintf("%s+%d", l.SHA, l.Count), At: l.Date}
+	return Evidence{Key: fmt.Sprintf("%s+%d", l.SHA, l.Count)}
 }
 
 func matchLanded(aliases map[string]bool, landed map[string]LandedRef) (string, LandedRef, bool) {

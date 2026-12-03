@@ -52,11 +52,10 @@ type RepoFacts struct {
 	Err      error
 }
 
-// Evidence.Key is what decline memory compares: it changes only when newer
+// Evidence.Key is what decline memory compares: it changes only when new
 // proof appears.
 type Evidence struct {
 	Key string
-	At  time.Time
 }
 
 type Scope struct {

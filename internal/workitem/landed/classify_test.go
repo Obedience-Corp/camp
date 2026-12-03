@@ -298,19 +298,19 @@ func TestClassify(t *testing.T) {
 			wantStates: []ScopeState{ScopeSettled, ScopeOpen},
 		},
 		{
-			name:         "multi-project with both settled picks the newest evidence",
+			name:         "multi-project with both settled keys on every scope's evidence",
 			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, merged)},
 			facts:        map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3), obeyRepo: emptyFacts()},
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled, ScopeSettled},
-			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
+			wantEvidence: "aaa+3,merged:l2@2026-12-03T10:00:00Z",
 		},
 		{
-			name:         "newest landed SHA wins over an older merge fact",
+			name:         "an older merge fact stays in the key beside a newer landed SHA",
 			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, &links.LinkMerge{At: day1, Branch: "pi-provider"})},
 			facts:        map[string]RepoFacts{sdkRepo: landedFacts("ddd", day3, 4), obeyRepo: emptyFacts()},
 			want:         VerdictSettled,
-			wantEvidence: "ddd+4",
+			wantEvidence: "ddd+4,merged:l2@2026-12-01T10:00:00Z",
 		},
 		{
 			name:       "repo fact error makes a merged scope unknown, never settled",
@@ -436,5 +436,27 @@ func TestClassify_EvidenceChangesWhenOlderDatedWorkLands(t *testing.T) {
 	}
 	if before.Evidence == after.Evidence {
 		t.Errorf("evidence %q did not change when a third commit landed", before.Evidence)
+	}
+}
+
+// New work in one repo, dated before another repo's newest commit, still
+// changes the key, so a Skip asks again.
+func TestClassify_EvidenceChangesWhenOlderDatedWorkLandsInAnotherRepo(t *testing.T) {
+	const repoA, repoB = "projects/a", "projects/b"
+	ls := []links.Link{projectLink("la", repoA, links.RolePrimary), projectLink("lb", repoB, links.RolePrimary)}
+	dec10 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	dec5 := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	dec8 := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	before := Classify(Input{Aliases: aliases(), Links: ls, Facts: map[string]RepoFacts{
+		repoA: landedFacts("aaa", dec10, 1), repoB: landedFacts("bbb", dec5, 1),
+	}})
+	after := Classify(Input{Aliases: aliases(), Links: ls, Facts: map[string]RepoFacts{
+		repoA: landedFacts("aaa", dec10, 1), repoB: landedFacts("ccc", dec8, 4),
+	}})
+	if before.State != VerdictSettled || after.State != VerdictSettled {
+		t.Fatalf("verdicts = %s, %s", before.State, after.State)
+	}
+	if before.Evidence == after.Evidence {
+		t.Errorf("evidence %q did not change when repo b gained older-dated work", before.Evidence)
 	}
 }

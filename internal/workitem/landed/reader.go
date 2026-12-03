@@ -31,6 +31,9 @@ const (
 
 func (r GitReader) Read(ctx context.Context, repo string) (RepoFacts, error) {
 	abs := filepath.Join(r.Root, filepath.FromSlash(repo))
+	if err := requireCheckout(ctx, abs, repo); err != nil {
+		return RepoFacts{}, err
+	}
 	defaultRef, err := git.LocalDefaultRef(ctx, abs)
 	if err != nil {
 		return RepoFacts{}, err
@@ -54,12 +57,30 @@ func (r GitReader) Read(ctx context.Context, repo string) (RepoFacts, error) {
 // LandedRefs reads this camp's tagged commits on a repository's local default
 // ref, addressed by absolute path. It never fetches.
 func LandedRefs(ctx context.Context, repo, campaignID string) (string, map[string]LandedRef, error) {
+	if err := requireCheckout(ctx, repo, repo); err != nil {
+		return "", nil, err
+	}
 	defaultRef, err := git.LocalDefaultRef(ctx, repo)
 	if err != nil {
 		return "", nil, err
 	}
 	refs, err := readLanded(ctx, repo, campaignID, defaultRef)
 	return defaultRef, refs, err
+}
+
+// requireCheckout refuses a directory that is not the root of its own
+// checkout. In an uninitialized submodule or a plain directory, git walks up
+// and answers from the enclosing camp repository, whose own tagged commits
+// would then read as the project's landed work.
+func requireCheckout(ctx context.Context, abs, label string) error {
+	ok, err := git.IsWorktreeRoot(ctx, abs)
+	if err != nil {
+		return camperrors.Wrapf(err, "check %s is a git checkout", label)
+	}
+	if !ok {
+		return camperrors.Newf("%s is not a git checkout", label)
+	}
+	return nil
 }
 
 type logEntry struct {
