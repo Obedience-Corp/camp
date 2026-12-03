@@ -1,0 +1,94 @@
+// Package landed decides from local git facts whether a workitem's
+// implementation is on the default branches its primary links name. The
+// reader never fetches; a verdict is inference evidence and never promotes.
+package landed
+
+import (
+	"time"
+
+	"github.com/Obedience-Corp/camp/internal/workitem/links"
+)
+
+type ScopeState string
+
+const (
+	ScopeSettled ScopeState = "settled"
+	ScopeOpen    ScopeState = "open"
+	ScopeUnknown ScopeState = "unknown"
+)
+
+type VerdictState string
+
+const (
+	VerdictUnlinked VerdictState = "unlinked"
+	VerdictOpen     VerdictState = "open"
+	VerdictUnknown  VerdictState = "unknown"
+	VerdictSettled  VerdictState = "settled"
+)
+
+type LandedRef struct {
+	SHA   string
+	Date  time.Time
+	Count int
+}
+
+type WorktreeTip struct {
+	Branch            string
+	Head              string
+	Date              time.Time
+	MergedIntoDefault bool
+}
+
+// RepoFacts is one repository read once per run. Err makes every scope in the
+// repository unknown.
+type RepoFacts struct {
+	DefaultRef string
+	Landed     map[string]LandedRef
+	Unlanded   map[string][]string
+	// Worktrees is keyed by campaign-relative path and omits prunable entries.
+	Worktrees map[string]WorktreeTip
+	Err       error
+}
+
+// Evidence.Key is what decline memory compares: it changes only when newer
+// proof appears.
+type Evidence struct {
+	Key string
+	At  time.Time
+}
+
+type Scope struct {
+	Link     links.Link
+	Repo     string
+	State    ScopeState
+	Reason   string
+	Evidence Evidence
+}
+
+type Verdict struct {
+	State    VerdictState
+	Scopes   []Scope
+	Evidence string
+}
+
+func (v Verdict) ScopesIn(state ScopeState) []Scope {
+	var out []Scope
+	for _, s := range v.Scopes {
+		if s.State == state {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (v Verdict) HasSettled() bool {
+	return len(v.ScopesIn(ScopeSettled)) > 0
+}
+
+type Input struct {
+	Aliases      map[string]bool
+	Links        []links.Link
+	Facts        map[string]RepoFacts
+	ExistingDirs map[string]bool
+	Layout       links.ScopeLayout
+}

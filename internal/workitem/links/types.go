@@ -72,6 +72,20 @@ type Link struct {
 	Role        Role      `yaml:"role" json:"role"`
 	CreatedAt   time.Time `yaml:"created_at" json:"created_at"`
 	CreatedBy   string    `yaml:"created_by" json:"created_by"`
+	// Merged is a recorded fact, not a decision: the worktree's branch was seen
+	// merged when camp fresh pruned it. It outlives the worktree directory.
+	Merged *LinkMerge `yaml:"merged,omitempty" json:"merged,omitempty"`
+}
+
+// MergeViaPrune marks a merge observed by camp fresh's prune step.
+const MergeViaPrune = "prune"
+
+type LinkMerge struct {
+	At         time.Time `yaml:"at" json:"at"`
+	Branch     string    `yaml:"branch" json:"branch"`
+	DefaultRef string    `yaml:"default_ref,omitempty" json:"default_ref,omitempty"`
+	DefaultSHA string    `yaml:"default_sha,omitempty" json:"default_sha,omitempty"`
+	Via        string    `yaml:"via" json:"via"`
 }
 
 // Links is the top-level registry persisted to `links.yaml`.

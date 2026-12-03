@@ -1,0 +1,294 @@
+package landed
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Obedience-Corp/camp/internal/workitem/links"
+)
+
+const (
+	testRef     = "WI-c698b0"
+	sdkRepo     = "projects/pi-go-sdk"
+	obeyRepo    = "projects/obey"
+	obeyWT      = "projects/worktrees/obey/pi-provider"
+	obeyWTOther = "projects/worktrees/obey/pi-followup"
+)
+
+var (
+	day1 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	day2 = time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	day3 = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+)
+
+func aliases() map[string]bool {
+	return map[string]bool{testRef: true, "design-pi-go-sdk": true, "pi-go-sdk": true}
+}
+
+func projectLink(id, path string, role links.Role) links.Link {
+	return links.Link{ID: id, Scope: links.LinkScope{Kind: links.ScopeProject, Path: path}, Role: role}
+}
+
+func worktreeLink(id, path string, merged *links.LinkMerge) links.Link {
+	return links.Link{ID: id, Scope: links.LinkScope{Kind: links.ScopeWorktree, Path: path, Project: obeyRepo}, Role: links.RolePrimary, Merged: merged}
+}
+
+func landedFacts(sha string, at time.Time, n int) RepoFacts {
+	return RepoFacts{DefaultRef: "origin/main", Landed: map[string]LandedRef{testRef: {SHA: sha, Date: at, Count: n}}}
+}
+
+func emptyFacts() RepoFacts {
+	return RepoFacts{DefaultRef: "origin/main"}
+}
+
+func TestClassify(t *testing.T) {
+	merged := &links.LinkMerge{At: day3, Branch: "pi-provider", Via: links.MergeViaPrune}
+	tests := []struct {
+		name         string
+		links        []links.Link
+		facts        map[string]RepoFacts
+		existing     map[string]bool
+		want         VerdictState
+		wantStates   []ScopeState
+		wantReason   string
+		wantEvidence string
+	}{
+		{
+			name:  "no links is unlinked",
+			links: nil,
+			want:  VerdictUnlinked,
+		},
+		{
+			name:  "related project link neither holds nor settles",
+			links: []links.Link{projectLink("l1", sdkRepo, links.RoleRelated)},
+			facts: map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3)},
+			want:  VerdictUnlinked,
+		},
+		{
+			name:  "non-repository primary link is ignored",
+			links: []links.Link{{ID: "l1", Scope: links.LinkScope{Kind: links.ScopeFestival, Path: "festivals/active/x"}, Role: links.RolePrimary}},
+			want:  VerdictUnlinked,
+		},
+		{
+			name:         "project link with landed tags settles",
+			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)},
+			facts:        map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3)},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "3 WI-c698b0 commits on origin/main",
+			wantEvidence: "aaa",
+		},
+		{
+			name:  "project link with an unlanded branch is open even when tags landed",
+			links: []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)},
+			facts: map[string]RepoFacts{sdkRepo: func() RepoFacts {
+				f := landedFacts("aaa", day1, 3)
+				f.Unlanded = map[string][]string{testRef: {"feat/more"}}
+				return f
+			}()},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch feat/more has unmerged WI-c698b0 commits",
+		},
+		{
+			name:       "project link with no commits is open",
+			links:      []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)},
+			facts:      map[string]RepoFacts{sdkRepo: emptyFacts()},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "no WI-c698b0 commits yet",
+		},
+		{
+			name:         "worktree link with a merge fact settles",
+			links:        []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:        map[string]RepoFacts{obeyRepo: emptyFacts()},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "branch pi-provider merged 2026-12-03",
+			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
+		},
+		{
+			name:  "live worktree whose tip is an ancestor settles",
+			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
+				obeyWT: {Branch: "pi-provider", Head: "bbb", Date: day2, MergedIntoDefault: true},
+			}}},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "branch pi-provider merged into origin/main",
+			wantEvidence: "bbb",
+		},
+		{
+			name:  "live unmerged worktree is open",
+			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
+				obeyWT: {Branch: "pi-provider", Head: "bbb"},
+			}}},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-provider not merged",
+		},
+		{
+			name:         "removed worktree with landed tags settles",
+			links:        []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:        map[string]RepoFacts{obeyRepo: landedFacts("ccc", day2, 1)},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "worktree removed; 1 WI-c698b0 commit on origin/main",
+			wantEvidence: "ccc",
+		},
+		{
+			name:       "removed worktree with nothing is unknown",
+			links:      []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:      map[string]RepoFacts{obeyRepo: emptyFacts()},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "worktree removed with no recorded merge",
+		},
+		{
+			name:       "directory that git does not list is unknown",
+			links:      []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:      map[string]RepoFacts{obeyRepo: emptyFacts()},
+			existing:   map[string]bool{obeyWT: true},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "directory is not a checkout of projects/obey",
+		},
+		{
+			name:  "multi-project with one open scope is open",
+			links: []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3), obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
+				obeyWT: {Branch: "pi-provider", Head: "bbb"},
+			}}},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeSettled, ScopeOpen},
+		},
+		{
+			name:         "multi-project with both settled picks the newest evidence",
+			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, merged)},
+			facts:        map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3), obeyRepo: emptyFacts()},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled, ScopeSettled},
+			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
+		},
+		{
+			name:         "newest landed SHA wins over an older merge fact",
+			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, &links.LinkMerge{At: day1, Branch: "pi-provider"})},
+			facts:        map[string]RepoFacts{sdkRepo: landedFacts("ddd", day3, 4), obeyRepo: emptyFacts()},
+			want:         VerdictSettled,
+			wantEvidence: "ddd",
+		},
+		{
+			name:       "repo fact error makes a merged scope unknown, never settled",
+			links:      []links.Link{worktreeLink("l2", obeyWT, merged)},
+			facts:      map[string]RepoFacts{obeyRepo: {Err: errors.New("git log timed out")}},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "git log timed out",
+		},
+		{
+			name:       "unread repository is unknown",
+			links:      []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "repository projects/pi-go-sdk was not read",
+		},
+		{
+			name:  "open beats unknown",
+			links: []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{sdkRepo: emptyFacts(), obeyRepo: emptyFacts()},
+			want:  VerdictOpen,
+		},
+		{
+			name:         "project link defers to the item's worktree in the same repository",
+			links:        []links.Link{projectLink("l1", obeyRepo, links.RolePrimary), worktreeLink("l2", obeyWT, merged)},
+			facts:        map[string]RepoFacts{obeyRepo: emptyFacts()},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled, ScopeSettled},
+			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
+		},
+		{
+			name: "project link takes the worst of its worktrees",
+			links: []links.Link{projectLink("l1", obeyRepo, links.RolePrimary), worktreeLink("l2", obeyWT, merged),
+				worktreeLink("l3", obeyWTOther, nil)},
+			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
+				obeyWTOther: {Branch: "pi-followup", Head: "eee"},
+			}}},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen, ScopeSettled, ScopeOpen},
+			wantReason: "via projects/worktrees/obey/pi-followup: branch pi-followup not merged",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := Classify(Input{Aliases: aliases(), Links: tt.links, Facts: tt.facts, ExistingDirs: tt.existing})
+			if v.State != tt.want {
+				t.Fatalf("verdict = %s, want %s (scopes %+v)", v.State, tt.want, v.Scopes)
+			}
+			if tt.wantStates != nil {
+				if len(v.Scopes) != len(tt.wantStates) {
+					t.Fatalf("got %d scopes, want %d", len(v.Scopes), len(tt.wantStates))
+				}
+				for i, s := range v.Scopes {
+					if s.State != tt.wantStates[i] {
+						t.Errorf("scope %d (%s) = %s (%s), want %s", i, s.Link.ID, s.State, s.Reason, tt.wantStates[i])
+					}
+				}
+			}
+			if tt.wantReason != "" && !anyReason(v, tt.wantReason) {
+				t.Errorf("no scope reason %q in %+v", tt.wantReason, v.Scopes)
+			}
+			if v.Evidence != tt.wantEvidence {
+				t.Errorf("evidence = %q, want %q", v.Evidence, tt.wantEvidence)
+			}
+		})
+	}
+}
+
+func TestClassify_UnsettledScopesCarryNoEvidence(t *testing.T) {
+	v := Classify(Input{
+		Aliases: aliases(),
+		Links:   []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, nil)},
+		Facts:   map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 1), obeyRepo: emptyFacts()},
+	})
+	if v.Evidence != "" {
+		t.Fatalf("an unsettled verdict must carry no evidence, got %q", v.Evidence)
+	}
+	for _, s := range v.ScopesIn(ScopeUnknown) {
+		if s.Evidence.Key != "" {
+			t.Errorf("unknown scope %s carries evidence %q", s.Link.ID, s.Evidence.Key)
+		}
+	}
+	if !v.HasSettled() {
+		t.Error("the landed project scope should be reported as settled")
+	}
+}
+
+func TestRepoFor(t *testing.T) {
+	tests := []struct {
+		scope links.LinkScope
+		want  string
+	}{
+		{links.LinkScope{Kind: links.ScopeProject, Path: "projects/camp/internal"}, "projects/camp"},
+		{links.LinkScope{Kind: links.ScopeWorktree, Path: "projects/worktrees/obey/x"}, "projects/obey"},
+		{links.LinkScope{Kind: links.ScopeWorktree, Path: "projects/worktrees/obey/x", Project: "projects/obey-renamed"}, "projects/obey-renamed"},
+		{links.LinkScope{Kind: links.ScopeRepo, Path: "vendor/tool/"}, "vendor/tool"},
+		{links.LinkScope{Kind: links.ScopeCampaignPath, Path: "workflow/design/x"}, ""},
+	}
+	for _, tt := range tests {
+		if got := RepoFor(links.ScopeLayout{}, tt.scope); got != tt.want {
+			t.Errorf("RepoFor(%+v) = %q, want %q", tt.scope, got, tt.want)
+		}
+	}
+}
+
+func anyReason(v Verdict, want string) bool {
+	for _, s := range v.Scopes {
+		if strings.Contains(s.Reason, want) {
+			return true
+		}
+	}
+	return false
+}
