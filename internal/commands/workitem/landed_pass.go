@@ -2,7 +2,6 @@ package workitem
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -169,12 +168,12 @@ func planLandedPass(ctx context.Context, cfg *config.CampaignConfig, root string
 	if err != nil {
 		return landedPlan{}, err
 	}
-	existing := existingWorktreeDirs(root, itemLinks)
+	dirs := landed.ProbeScopeDirs(root, worktreeLinkPaths(itemLinks))
 	var plan landedPlan
 	for i, item := range cands {
 		v := landed.Classify(landed.Input{
 			Aliases: WorkitemAliases(refOfItem(item), &item), Links: itemLinks[i],
-			Facts: facts, ExistingDirs: existing, Layout: layout,
+			Facts: facts, ExistingDirs: dirs.Existing, WorktreeResidue: dirs.Residue, Layout: layout,
 		})
 		if outcome := landedOutcomeFor(item, v); outcome != landedSilent {
 			plan.items = append(plan.items, landedItem{item: item, runID: completedRunID(item), verdict: v, outcome: outcome})
@@ -244,16 +243,12 @@ func primaryRepos(layout links.ScopeLayout, ls []links.Link) []string {
 	return out
 }
 
-func existingWorktreeDirs(root string, all [][]links.Link) map[string]bool {
-	out := map[string]bool{}
+func worktreeLinkPaths(all [][]links.Link) []string {
+	var out []string
 	for _, ls := range all {
 		for _, l := range ls {
-			if l.Scope.Kind != links.ScopeWorktree {
-				continue
-			}
-			path := landed.CleanPath(l.Scope.Path)
-			if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err == nil && info.IsDir() {
-				out[path] = true
+			if l.Scope.Kind == links.ScopeWorktree {
+				out = append(out, l.Scope.Path)
 			}
 		}
 	}

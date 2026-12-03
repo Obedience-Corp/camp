@@ -92,5 +92,8 @@ type Input struct {
 	Links        []links.Link
 	Facts        map[string]RepoFacts
 	ExistingDirs map[string]bool
-	Layout       links.ScopeLayout
+	// WorktreeResidue names existing directories that are a removed
+	// worktree's leftovers; they read as gone, not as a non-checkout.
+	WorktreeResidue map[string]bool
+	Layout          links.ScopeLayout
 }

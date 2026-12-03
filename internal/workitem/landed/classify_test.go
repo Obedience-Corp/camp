@@ -68,6 +68,7 @@ func TestClassify(t *testing.T) {
 		links        []links.Link
 		facts        map[string]RepoFacts
 		existing     map[string]bool
+		residue      map[string]bool
 		want         VerdictState
 		wantStates   []ScopeState
 		wantReason   string
@@ -267,6 +268,27 @@ func TestClassify(t *testing.T) {
 			wantEvidence: "merged:l2@2026-12-03T10:00:00Z",
 		},
 		{
+			name:         "a removed worktree's leftover directory reads as removed and settles on landed tags",
+			links:        []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:        map[string]RepoFacts{obeyRepo: landedFacts("ccc", day2, 1)},
+			existing:     map[string]bool{obeyWT: true},
+			residue:      map[string]bool{obeyWT: true},
+			want:         VerdictSettled,
+			wantStates:   []ScopeState{ScopeSettled},
+			wantReason:   "worktree removed; 1 WI-c698b0 commit on origin/main",
+			wantEvidence: "ccc",
+		},
+		{
+			name:       "a removed worktree's leftover directory with nothing landed is unknown as removed",
+			links:      []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts:      map[string]RepoFacts{obeyRepo: emptyFacts()},
+			existing:   map[string]bool{obeyWT: true},
+			residue:    map[string]bool{obeyWT: true},
+			want:       VerdictUnknown,
+			wantStates: []ScopeState{ScopeUnknown},
+			wantReason: "worktree removed with no recorded merge",
+		},
+		{
 			name:  "multi-project with one open scope is open",
 			links: []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, nil)},
 			facts: map[string]RepoFacts{sdkRepo: landedFacts("aaa", day1, 3), obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
@@ -333,7 +355,7 @@ func TestClassify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := Classify(Input{Aliases: aliases(), Links: tt.links, Facts: tt.facts, ExistingDirs: tt.existing})
+			v := Classify(Input{Aliases: aliases(), Links: tt.links, Facts: tt.facts, ExistingDirs: tt.existing, WorktreeResidue: tt.residue})
 			if v.State != tt.want {
 				t.Fatalf("verdict = %s, want %s (scopes %+v)", v.State, tt.want, v.Scopes)
 			}

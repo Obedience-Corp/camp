@@ -332,7 +332,9 @@ tagged commits there (including squash bodies that list them), a worktree
 branch that is an ancestor of it, or a merge recorded at prune. Only tags
 carrying this camp's id count, so another camp sharing a repository cannot
 settle an item. A linked directory that exists but is not a checkout of its
-repository settles only on a recorded merge. When every
+repository settles only on a recorded merge. Leftovers of a removed worktree (ignored
+files plus a `.git` file whose gitdir no longer exists) read as a removed
+worktree instead. When every
 primary link is settled the item is inferred done, which never promotes on its
 own: `prompt` asks on a TTY and reports otherwise, `report` prints the exact
 promote command, `off` reads no git at all.

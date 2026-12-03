@@ -78,7 +78,7 @@ func repoFacts(in Input, repo string) (RepoFacts, string, bool) {
 // path is judged by its tip and the item's tagged commits, and a recorded
 // merge fact counts only once git no longer lists that checkout. A directory
 // that is not a checkout settles only on a fact: its tags prove nothing about
-// that directory.
+// that directory. A removed worktree's leftovers read as gone.
 func classifyWorktree(in Input, l links.Link) Scope {
 	repo := RepoFor(in.Layout, l.Scope)
 	s := Scope{Link: l, Repo: repo}
@@ -96,7 +96,7 @@ func classifyWorktree(in Input, l links.Link) Scope {
 	if m := l.Merged; m != nil {
 		return classifyMergeFact(s, facts, l.ID, *m)
 	}
-	if in.ExistingDirs[path] {
+	if in.ExistingDirs[path] && !in.WorktreeResidue[path] {
 		return withState(s, ScopeUnknown, "directory is not a checkout of "+repo)
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {

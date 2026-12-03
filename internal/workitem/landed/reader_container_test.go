@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Obedience-Corp/camp/internal/git"
+	"github.com/Obedience-Corp/camp/internal/workitem/links"
 )
 
 const (
@@ -297,5 +298,61 @@ func TestGitReader_DirectOriginHEADIsNotABranch(t *testing.T) {
 	}
 	if facts.Unmerged["origin/HEAD"] {
 		t.Error("origin/HEAD read as an unmerged branch")
+	}
+}
+
+// git dropped a worktree, but its ignored caches survived with a .git file
+// whose gitdir is gone. That directory is a removed worktree, not a
+// non-checkout, so landed tags settle it.
+func TestGitReader_RemovedWorktreeResidueReadsAsRemoved(t *testing.T) {
+	fx := setupReaderFixture(t)
+	wts := filepath.Join(fx.root, "projects", "worktrees", "sdk")
+	old := filepath.Join(wts, "old")
+	gitIn(t, fx.repo, "worktree", "add", "-q", "-b", "old", old)
+	if err := os.MkdirAll(filepath.Join(old, ".golangci-cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, ".golangci-cache", "x"), []byte("cache"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(fx.repo, ".git", "worktrees", "old")); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(wts, "plain")
+	clone := filepath.Join(wts, "clone")
+	live := filepath.Join(wts, "live-gitfile")
+	for _, d := range []string{plain, live} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, fx.root, "init", "-q", clone)
+	if err := os.WriteFile(filepath.Join(live, ".git"), []byte("gitdir: "+filepath.Join(fx.repo, ".git")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	facts, err := GitReader{Root: fx.root, CampaignID: testCampaignID}.Read(context.Background(), "projects/sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, listed := facts.Worktrees["projects/worktrees/sdk/old"]; listed {
+		t.Fatal("git still lists the removed worktree; the fixture proves nothing")
+	}
+	rel := func(name string) string { return "projects/worktrees/sdk/" + name }
+	dirs := ProbeScopeDirs(fx.root, []string{rel("old"), rel("plain"), rel("clone"), rel("live-gitfile"), rel("missing")})
+	if !dirs.Residue[rel("old")] || len(dirs.Residue) != 1 {
+		t.Errorf("residue = %v, want only the removed worktree", dirs.Residue)
+	}
+	if !dirs.Existing[rel("old")] || !dirs.Existing[rel("plain")] || !dirs.Existing[rel("clone")] || dirs.Existing[rel("missing")] {
+		t.Errorf("existing = %v", dirs.Existing)
+	}
+
+	link := links.Link{ID: "l1", Role: links.RolePrimary, Scope: links.LinkScope{Kind: links.ScopeWorktree, Path: rel("old"), Project: "projects/sdk"}}
+	v := Classify(Input{
+		Aliases: map[string]bool{tagDirect: true}, Links: []links.Link{link},
+		Facts: map[string]RepoFacts{"projects/sdk": facts}, ExistingDirs: dirs.Existing, WorktreeResidue: dirs.Residue,
+	})
+	if v.State != VerdictSettled || v.Scopes[0].Reason != "worktree removed; 1 "+tagDirect+" commit on origin/main" {
+		t.Errorf("verdict = %s %+v, want settled as a removed worktree", v.State, v.Scopes)
 	}
 }
