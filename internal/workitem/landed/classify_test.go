@@ -121,6 +121,16 @@ func TestClassify(t *testing.T) {
 			wantEvidence: "bbb",
 		},
 		{
+			name:  "live worktree that never moved from its start point is open",
+			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
+			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{
+				obeyWT: {Branch: "pi-provider", Head: "bbb", MergedIntoDefault: true, Unstarted: true},
+			}}},
+			want:       VerdictOpen,
+			wantStates: []ScopeState{ScopeOpen},
+			wantReason: "branch pi-provider has no commits yet",
+		},
+		{
 			name:  "live unmerged worktree is open",
 			links: []links.Link{worktreeLink("l2", obeyWT, nil)},
 			facts: map[string]RepoFacts{obeyRepo: {DefaultRef: "origin/main", Worktrees: map[string]WorktreeTip{

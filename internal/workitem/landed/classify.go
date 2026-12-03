@@ -104,6 +104,9 @@ func classifyLiveWorktree(s Scope, facts RepoFacts, tip WorktreeTip) Scope {
 	if label == "" {
 		label = "detached HEAD"
 	}
+	if tip.MergedIntoDefault && tip.Unstarted {
+		return withState(s, ScopeOpen, fmt.Sprintf("branch %s has no commits yet", label))
+	}
 	if tip.MergedIntoDefault {
 		s.Evidence = Evidence{Key: tip.Head, At: tip.Date}
 		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged into %s", label, facts.DefaultRef))
