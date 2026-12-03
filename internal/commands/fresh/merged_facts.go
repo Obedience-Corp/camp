@@ -36,18 +36,14 @@ func campaignRootFor(ctx context.Context, opts freshOptions) string {
 // pruneMerge is what prune observed. equivalent names the deletions proven by
 // squash or patch-id equivalence or a merged pull request head; the rest were
 // ancestors of the base, which alone does not prove any work was merged.
-// tips are the branch tips before prune, prePull the local and origin
-// default before the fetch, and postRef the base prune measured against.
+// postRef is the base prune measured against.
 type pruneMerge struct {
-	root, projectPath string
-	deleted           []string
-	equivalent        map[string]bool
-	branchPaths       map[string]string
-	branchPathsErr    error
-	tips              map[string]branchTip
-	prePull           []string
-	postRef           string
-	dryRun            bool
+	mergeEvidence
+	projectPath string
+	deleted     []string
+	equivalent  map[string]bool
+	postRef     string
+	dryRun      bool
 }
 
 // recordPrunedMerges writes a merged fact on every worktree link whose branch

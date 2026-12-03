@@ -71,7 +71,7 @@ var containerFSPackages = []containerFSPackage{
 	{ImportPath: "./internal/starter", MinTests: 7},
 	{ImportPath: "./internal/clone", MinTests: 30},
 	{ImportPath: "./internal/sync", MinTests: 32},
-	{ImportPath: "./internal/commands/fresh", MinTests: 6},
+	{ImportPath: "./internal/commands/fresh", MinTests: 8},
 	// The dungeon-move commit tests need a real repository to commit into.
 	// The capture and install tests rebuild the index of a real repository.
 	{ImportPath: "./internal/git", MinTests: 17, TestPattern: "^Test(CaptureBlobsDoesNotFollowDirectoryLink|CommitScoped_DirectoryLinkStagesOnlySymlink|StageAllDirectoryLinkStagesSymlink|StageAllOnlyDirectoryLink|CommitScopedParentDirectoryStagesLink|InstallTreeKeepsCachedStatData|InstallTreeFinishFalseRestoresTheIndex|InstallTreeLeavesAnIndexChangedSinceInstall|InstallTreeDetectsAChangedIndexWithoutAChecksum|OperationInProgressSeesMergesAndConflicts|PlanRootContentSizeDecides|CaptureTreeAddsPathsLiterally|RootExcludePathspecsSkipsIgnoredRoots|PairMovesIntoRootsNamesTrackedFilesPastTheLimit|StageAllCommitsADirectoryLinkInsideARootAsItsLink|IsWorktreeRoot_DoesNotClimbToParent|InventorySubmodulesOwnerRelative)$"},

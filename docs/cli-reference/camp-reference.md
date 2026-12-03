@@ -1732,8 +1732,9 @@ merged, camp records the merge on that link, whatever merged_workitems says:
 that is a fact, not a decision. Proof is a squash or patch-id match, a merged
 pull request head, the item's tagged commits on the default branch, a tip
 that arrived with this run's pull, or a tip committed at or after the link
-was created that reached the default branch through a merge. A branch with no
-commits of its own, a worktree linked after its commits, or an untagged local
+was created that reached the default branch through a merge; for those two,
+no other branch may share or build on the tip. A branch with no commits of
+its own, a worktree linked after its commits, or an untagged local
 fast-forward is not proof; such items are held with the promote command. Only tags carrying this
 camp's id count.
 

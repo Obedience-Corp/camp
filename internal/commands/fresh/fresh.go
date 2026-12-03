@@ -115,12 +115,12 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		freshRow("Checkout "+defaultBranch, "done", ui.StatusSuccess)
 	}
 
-	// The default, local and remote-tracking, before this run's fetch: a
-	// pruned branch whose tip was on neither and arrives with the pull was
-	// merged now, which proves its work without a tag.
-	prePull := []string{
-		commitSHA(ctx, path, syncState.defaultBranch),
-		commitSHA(ctx, path, "origin/"+syncState.defaultBranch),
+	// Merge evidence is read before the fetch: the pre-fetch default refs
+	// bound the pull window, and the refs that held each linked branch's tip
+	// are gone once the fetch prunes them and prune deletes the branches.
+	var evidence mergeEvidence
+	if opts.prune {
+		evidence = captureMergeEvidence(ctx, campaignRootFor(ctx, opts), path, syncState.defaultBranch)
 	}
 
 	// Step 2: Fetch once, then either sync detached at origin/<default> or
@@ -162,18 +162,6 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		freshHeading("Prune", "")
 		pruneStep := newFreshLive(os.Stdout, "Prune merged branches", "pruning", "")
 		pruneStep.Begin()
-		// Record branch → worktree path before prune deletes the branch and
-		// detaches/removes the worktree, so merge facts land on the right link.
-		campRoot := campaignRootFor(ctx, opts)
-		var branchPaths map[string]string
-		var branchTips map[string]branchTip
-		var branchPathsErr error
-		if campRoot != "" {
-			branchPaths, branchPathsErr = listWorktreeBranchPaths(ctx, campRoot, path)
-			if tips, err := localBranchTips(ctx, path); err == nil {
-				branchTips = tips
-			}
-		}
 		pruneOpts := prune.Options{
 			DryRun:        opts.dryRun,
 			Force:         true,  // Skip confirmation — fresh is deliberate
@@ -244,11 +232,9 @@ func executeFresh(ctx context.Context, name, path string, opts freshOptions) err
 		}
 
 		recordPrunedMerges(ctx, os.Stdout, pruneMerge{
-			root: campRoot, projectPath: path, deleted: deletedNames,
-			equivalent:  mergeEquivalentBranches(pr.Results),
-			branchPaths: branchPaths, branchPathsErr: branchPathsErr,
-			tips: branchTips, prePull: prePull, postRef: pruneOpts.BaseRef,
-			dryRun: opts.dryRun,
+			mergeEvidence: evidence, projectPath: path, deleted: deletedNames,
+			equivalent: mergeEquivalentBranches(pr.Results),
+			postRef:    pruneOpts.BaseRef, dryRun: opts.dryRun,
 		})
 	}
 

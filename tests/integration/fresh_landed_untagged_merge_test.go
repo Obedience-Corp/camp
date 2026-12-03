@@ -255,3 +255,67 @@ func TestIntegration_FreshMergeFact_LinkedAfterCommitsRecordsNothing(t *testing.
 	assert.Contains(t, output, "design-late held: projects/worktrees/test-project/late directory is not a checkout of projects/test-project", output)
 	assert.Contains(t, output, "promote anyway: camp workitem promote design-late --target completed", output)
 }
+
+// setupStackedOnFeatA links idle, then commits a1 on feat-a and pushes it.
+// When ownWork is set, idle commits c1 on top of a1 and is pushed; otherwise
+// idle is cut at feat-a's tip with nothing of its own. Another clone then
+// merges the top branch --no-ff into main on the remote.
+func setupStackedOnFeatA(t *testing.T, tc *TestContainer, name string, ownWork bool) (string, string) {
+	t.Helper()
+	campaignPath, projectDir, bareDir := setupFreshCampaignWithSubmodule(t, tc, name)
+	createBackstopWorkitem(t, tc, campaignPath, "idle")
+	linkPlainWorktreeDir(t, tc, campaignPath, "design-idle", "idle")
+	commitFixture(t, tc, campaignPath)
+	top := "feat-a"
+	child := "git -C %[1]s branch idle feat-a"
+	if ownWork {
+		top = "idle"
+		child = `git -C %[1]s checkout -q -b idle feat-a
+printf 'c1\n' > %[1]s/c1.txt
+git -C %[1]s add .
+git -C %[1]s commit -q -m 'c1'
+git -C %[1]s push -q origin idle
+git -C %[1]s checkout -q main`
+	}
+	tc.Shell(t, fmt.Sprintf(`
+set -e
+git -C %[1]s checkout -q -b feat-a
+printf 'a1\n' > %[1]s/a1.txt
+git -C %[1]s add .
+git -C %[1]s commit -q -m 'a1'
+git -C %[1]s push -q origin feat-a
+git -C %[1]s checkout -q main
+`+child+`
+other=$(mktemp -d)
+git clone -q %[2]s "$other"
+git -C "$other" config user.email other@test.com
+git -C "$other" config user.name Other
+git -C "$other" merge -q --no-ff -m 'merge %[3]s' origin/%[3]s
+git -C "$other" push -q origin main
+`, projectDir, bareDir, top))
+	return campaignPath, projectDir
+}
+
+// The reviewer's trigger: idle shares feat-a's tip, so the commit that
+// arrives with the pull is feat-a's work, not idle's.
+func TestIntegration_FreshMergeFact_StackedUntouchedBranchRecordsNothing(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, _ := setupStackedOnFeatA(t, tc, "mergefact-stacked-idle", false)
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "no merge recorded for idle on link", output)
+	assert.NotContains(t, readLinks(t, tc, campaignPath), "merged:", "a branch sharing another branch's tip must not settle its link")
+}
+
+func TestIntegration_FreshMergeFact_StackedBranchWithOwnWorkRecords(t *testing.T) {
+	skipIfShort(t)
+	tc := GetSharedContainer(t)
+	campaignPath, _ := setupStackedOnFeatA(t, tc, "mergefact-stacked-own", true)
+
+	output, err := tc.RunCampInDir(campaignPath, "fresh", "test-project", "--no-push")
+	require.NoError(t, err, "fresh: %s", output)
+	assert.Contains(t, output, "recorded merge of idle on link", output)
+	assert.Contains(t, readLinks(t, tc, campaignPath), "branch: idle")
+}

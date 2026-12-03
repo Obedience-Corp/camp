@@ -169,7 +169,7 @@ func TestIntegration_FreshLanded_SkipIsRememberedUntilNewerWorkLands(t *testing.
 	head := tc.GitOutput(t, projectDir, "rev-parse", "origin/main")
 	body, err := tc.ReadFile(marker)
 	require.NoError(t, err)
-	assert.Contains(t, body, "completion_reviewed_evidence: "+head, "Skip must record the evidence it declined:\n%s", body)
+	assert.Contains(t, body, "completion_reviewed_evidence: "+head+"+1", "Skip must record the evidence it declined:\n%s", body)
 	assert.Empty(t, tc.GitOutput(t, campaignPath, "status", "--porcelain", "--", "workflow"), "the skip must be committed")
 
 	second := runInteractive(t, tc, campaignPath, []string{"no"}, "fresh", "test-project", "--no-push")

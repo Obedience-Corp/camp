@@ -100,7 +100,7 @@ func classifyWorktree(in Input, l links.Link) Scope {
 		return withState(s, ScopeUnknown, "directory is not a checkout of "+repo)
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
-		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
+		s.Evidence = landedEvidence(landed)
 		return withState(s, ScopeSettled, fmt.Sprintf("worktree removed; %s on %s", commitCount(landed.Count, ref), facts.DefaultRef))
 	}
 	return withState(s, ScopeUnknown, "worktree removed with no recorded merge")
@@ -134,7 +134,7 @@ func classifyLiveWorktree(in Input, s Scope, facts RepoFacts, tip WorktreeTip) S
 		return withState(s, ScopeOpen, unlandedReason(branches, ref))
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
-		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
+		s.Evidence = landedEvidence(landed)
 		return withState(s, ScopeSettled, fmt.Sprintf("branch %s merged into %s; %s", label, facts.DefaultRef, commitCount(landed.Count, ref)))
 	}
 	return withState(s, ScopeOpen, "no "+aliasLabel(in.Aliases)+" commits yet")
@@ -157,7 +157,7 @@ func classifyProject(in Input, l links.Link, scopes []Scope) Scope {
 		return withState(s, sib.State, "via "+sib.Link.Scope.Path+": "+sib.Reason)
 	}
 	if ref, landed, found := matchLanded(in.Aliases, facts.Landed); found {
-		s.Evidence = Evidence{Key: landed.SHA, At: landed.Date}
+		s.Evidence = landedEvidence(landed)
 		return withState(s, ScopeSettled, fmt.Sprintf("%s on %s", commitCount(landed.Count, ref), facts.DefaultRef))
 	}
 	return withState(s, ScopeOpen, "no "+aliasLabel(in.Aliases)+" commits yet")
@@ -220,6 +220,12 @@ func newestEvidence(scopes []Scope) Evidence {
 		}
 	}
 	return best
+}
+
+// landedEvidence keys on the newest SHA and the commit count, so work that
+// lands with an older committer date still changes the key and re-asks.
+func landedEvidence(l LandedRef) Evidence {
+	return Evidence{Key: fmt.Sprintf("%s+%d", l.SHA, l.Count), At: l.Date}
 }
 
 func matchLanded(aliases map[string]bool, landed map[string]LandedRef) (string, LandedRef, bool) {

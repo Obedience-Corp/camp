@@ -97,7 +97,7 @@ func TestClassify(t *testing.T) {
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled},
 			wantReason:   "3 WI-c698b0 commits on origin/main",
-			wantEvidence: "aaa",
+			wantEvidence: "aaa+3",
 		},
 		{
 			name:  "project link with an unlanded branch is open even when tags landed",
@@ -135,7 +135,7 @@ func TestClassify(t *testing.T) {
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled},
 			wantReason:   "branch pi-provider merged into origin/main; 2 WI-c698b0 commits",
-			wantEvidence: "ccc",
+			wantEvidence: "ccc+2",
 		},
 		{
 			name:       "live ancestor worktree without the item's tags is open",
@@ -195,7 +195,7 @@ func TestClassify(t *testing.T) {
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled},
 			wantReason:   "worktree removed; 1 WI-c698b0 commit on origin/main",
-			wantEvidence: "ccc",
+			wantEvidence: "ccc+1",
 		},
 		{
 			name:       "removed worktree with nothing is unknown",
@@ -276,7 +276,7 @@ func TestClassify(t *testing.T) {
 			want:         VerdictSettled,
 			wantStates:   []ScopeState{ScopeSettled},
 			wantReason:   "worktree removed; 1 WI-c698b0 commit on origin/main",
-			wantEvidence: "ccc",
+			wantEvidence: "ccc+1",
 		},
 		{
 			name:       "a removed worktree's leftover directory with nothing landed is unknown as removed",
@@ -310,7 +310,7 @@ func TestClassify(t *testing.T) {
 			links:        []links.Link{projectLink("l1", sdkRepo, links.RolePrimary), worktreeLink("l2", obeyWT, &links.LinkMerge{At: day1, Branch: "pi-provider"})},
 			facts:        map[string]RepoFacts{sdkRepo: landedFacts("ddd", day3, 4), obeyRepo: emptyFacts()},
 			want:         VerdictSettled,
-			wantEvidence: "ddd",
+			wantEvidence: "ddd+4",
 		},
 		{
 			name:       "repo fact error makes a merged scope unknown, never settled",
@@ -423,4 +423,18 @@ func anyReason(v Verdict, want string) bool {
 		}
 	}
 	return false
+}
+
+// Work that lands with an older committer date leaves the newest SHA in
+// place; the count still changes the key, so a Skip asks again.
+func TestClassify_EvidenceChangesWhenOlderDatedWorkLands(t *testing.T) {
+	links := []links.Link{projectLink("l1", sdkRepo, links.RolePrimary)}
+	before := Classify(Input{Aliases: aliases(), Links: links, Facts: map[string]RepoFacts{sdkRepo: landedFacts("aaa", day3, 2)}})
+	after := Classify(Input{Aliases: aliases(), Links: links, Facts: map[string]RepoFacts{sdkRepo: landedFacts("aaa", day3, 3)}})
+	if before.State != VerdictSettled || after.State != VerdictSettled {
+		t.Fatalf("verdicts = %s, %s", before.State, after.State)
+	}
+	if before.Evidence == after.Evidence {
+		t.Errorf("evidence %q did not change when a third commit landed", before.Evidence)
+	}
 }

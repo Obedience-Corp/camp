@@ -9,15 +9,17 @@ import (
 	"github.com/Obedience-Corp/camp/internal/git"
 )
 
-// branchTip is a branch's tip and its committer date, captured before prune:
-// the refs are gone afterwards, and only the tip says what merged.
+// branchTip is a branch's tip and its committer date, captured before the
+// fetch: the refs are gone afterwards, and only the tip says what merged.
+// Unique is set by uniqueTip.
 type branchTip struct {
 	SHA       string
 	Committed time.Time
+	Unique    bool
 }
 
 func localBranchTips(ctx context.Context, projectPath string) (map[string]branchTip, error) {
-	out, err := git.Output(ctx, projectPath, "for-each-ref", "--format=%(refname:short)%09%(objectname)%09%(committerdate:iso-strict)", "refs/heads")
+	out, err := git.Output(ctx, projectPath, "for-each-ref", "--format=%(refname:lstrip=2)%09%(objectname)%09%(committerdate:iso-strict)", "refs/heads")
 	if err != nil {
 		return nil, camperrors.Wrap(err, "list branch tips before prune")
 	}
@@ -49,9 +51,10 @@ func commitSHA(ctx context.Context, repo, ref string) string {
 // committed at or after the link was created and reached the default through
 // a merge rather than as a commit on its first-parent chain. A branch cut from
 // the default with no commits of its own sits on that chain. Any git error
-// leaves the merge unproven.
+// leaves the merge unproven, and so does a tip another ref shares (see
+// uniqueTip).
 func mergedByHistory(ctx context.Context, repo string, tip branchTip, linkCreated time.Time, prePull []string, postRef string) bool {
-	if tip.SHA == "" || postRef == "" {
+	if tip.SHA == "" || !tip.Unique || postRef == "" {
 		return false
 	}
 	if after, err := git.IsAncestor(ctx, repo, tip.SHA, postRef); err != nil || !after {

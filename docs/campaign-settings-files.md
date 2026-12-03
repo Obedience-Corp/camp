@@ -365,7 +365,9 @@ patch-id match, a merged pull request head, the item's tagged commits on the
 default branch, a tip that arrived with this run's pull, or a tip committed
 at or after the link was created (whole seconds, so a commit in the link's
 second counts) that reached the default branch through a merge rather than on
-its first-parent chain. A branch that is only an ancestor of the default
+its first-parent chain. The last two also require that no other branch
+shares or builds on the tip, so a branch cut at another branch's tip claims
+none of its work. A branch that is only an ancestor of the default
 branch (for example one that never had a commit) records nothing, and neither
 does a worktree linked after its untagged commits or an untagged local
 fast-forward merge: those are held as unknown with the command to promote
