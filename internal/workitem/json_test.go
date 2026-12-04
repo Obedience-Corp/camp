@@ -155,8 +155,8 @@ func TestWorkItemWorkflow_ZeroValuesAreEmitted(t *testing.T) {
 }
 
 func TestSchemaVersion_IsV1Alpha13(t *testing.T) {
-	if SchemaVersion != "workitems/v1alpha13" {
-		t.Errorf("SchemaVersion = %q, want workitems/v1alpha13", SchemaVersion)
+	if SchemaVersion != "workitems/v1alpha14" {
+		t.Errorf("SchemaVersion = %q, want workitems/v1alpha14", SchemaVersion)
 	}
 }
 

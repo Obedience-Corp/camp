@@ -52,7 +52,10 @@ import (
 //     the entries from its own projects: list, so the array can be non-empty on
 //     a workitem whose marker names no project. primary keeps its v1alpha9
 //     meaning, a project-scope primary link on that exact path.
-const SchemaVersion = "workitems/v1alpha13"
+//   - v1alpha14: add optional top-level warnings array (omitted when empty) of
+//     {code, value, message, suggestion?} objects. The first code is
+//     unknown_group, for a --group filter value that names no workitem group.
+const SchemaVersion = "workitems/v1alpha14"
 
 // Payload is the top-level JSON output for camp workitem --json.
 type Payload struct {
@@ -69,6 +72,7 @@ type Payload struct {
 	AttentionStageVocabulary []string             `json:"attention_stage_vocabulary"`
 	GroupVocabulary          []string             `json:"group_vocabulary"`
 	CategoryVocabulary       []CategoryVocabEntry `json:"category_vocabulary"`
+	Warnings                 []Warning            `json:"warnings,omitempty"`
 }
 
 type CategoryVocabEntry struct {
