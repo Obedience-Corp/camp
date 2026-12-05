@@ -115,11 +115,12 @@ Examples:
 
 			switch {
 			case flagList:
+				groupFilterWarnings(cmd, state, flagGroups, false)
 				annotateTokens(ctx, state.campaignRoot, items, flagTokenModel, flagNoTokens)
 				return outputList(cmd.OutOrStdout(), items, displayGroupBy, triageNoticeLine(ctx, state.campaignRoot))
 			case flagJSON:
 				annotateTokens(ctx, state.campaignRoot, items, flagTokenModel, flagNoTokens)
-				return outputJSON(state.campaignRoot, state.cfg, state.registry, items, displayGroupBy)
+				return outputJSON(state.campaignRoot, state.cfg, state.registry, items, displayGroupBy, groupFilterWarnings(cmd, state, flagGroups, true))
 			default:
 				// Non-interactive --print/--path-output: output first item path directly.
 				if len(items) == 0 {
@@ -399,6 +400,18 @@ func validateDisplayStatuses(statuses []string) error {
 	return nil
 }
 
+// groupFilterWarnings reports --group values that match no group among all
+// discovered items, and prints them to stderr unless the caller emits JSON.
+func groupFilterWarnings(cmd *cobra.Command, state *discoveredWorkitems, groups []string, jsonOut bool) []wkitem.Warning {
+	warnings := wkitem.UnknownGroupWarnings(groups, wkitem.GroupVocabulary(state.items))
+	if !jsonOut {
+		for _, w := range warnings {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), wkitem.FormatWarning(w))
+		}
+	}
+	return warnings
+}
+
 // warnDeprecatedStatus writes a deprecation notice to stderr when --status is
 // used. It does not alter behavior: --status still filters exactly as before,
 // and --json output is unchanged. The notice names the replacement flags so a
@@ -412,7 +425,7 @@ func warnDeprecatedStatus(cmd *cobra.Command, statuses []string) {
 		"warning: --status is deprecated and will be removed in a future release; use --stage (lifecycle) and/or --attention-stage instead.")
 }
 
-func outputJSON(campaignRoot string, cfg *config.CampaignConfig, registry *links.Links, items []wkitem.WorkItem, groupBy string) error {
+func outputJSON(campaignRoot string, cfg *config.CampaignConfig, registry *links.Links, items []wkitem.WorkItem, groupBy string, warnings []wkitem.Warning) error {
 	// Annotate each item's projects: with its primary designation from
 	// links.yaml, and append the projects it reaches only through a link, so
 	// the JSON projects field is the merged view. Both --json call sites
@@ -424,6 +437,7 @@ func outputJSON(campaignRoot string, cfg *config.CampaignConfig, registry *links
 	}
 	payload := wkitem.NewPayloadWithGrouping(campaignRoot, items, groupBy)
 	payload.CategoryVocabulary = categoryVocabulary(cfg)
+	payload.Warnings = warnings
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(payload)

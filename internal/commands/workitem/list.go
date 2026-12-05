@@ -123,8 +123,9 @@ Examples:
 			}
 			if opts.json {
 				annotateTokens(cmd.Context(), state.campaignRoot, items, opts.tokenModel, opts.noTokens)
-				return outputJSON(state.campaignRoot, state.cfg, state.registry, items, groupBy)
+				return outputJSON(state.campaignRoot, state.cfg, state.registry, items, groupBy, groupFilterWarnings(cmd, state, opts.groups, true))
 			}
+			groupFilterWarnings(cmd, state, opts.groups, false)
 			annotateTokens(cmd.Context(), state.campaignRoot, items, opts.tokenModel, opts.noTokens)
 			return outputList(cmd.OutOrStdout(), items, groupBy, triageNoticeLine(cmd.Context(), state.campaignRoot))
 		}),
