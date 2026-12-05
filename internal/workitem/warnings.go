@@ -21,7 +21,8 @@ type Warning struct {
 var groupByKeys = []string{"attention_stage", "group", "type", "category"}
 
 // UnknownGroupWarnings returns one warning per requested group that is not in
-// known. A known group that currently matches no items is not reported.
+// known. A known group that currently matches no items is not reported, and
+// neither is the empty value, which the filter treats as "ungrouped".
 func UnknownGroupWarnings(requested, known []string) []Warning {
 	knownSet := make(map[string]bool, len(known))
 	for _, g := range known {
@@ -36,7 +37,7 @@ func UnknownGroupWarnings(requested, known []string) []Warning {
 	var warnings []Warning
 	seen := map[string]bool{}
 	for _, value := range requested {
-		if knownSet[value] || seen[value] {
+		if value == "" || knownSet[value] || seen[value] {
 			continue
 		}
 		seen[value] = true

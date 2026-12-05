@@ -94,3 +94,44 @@ func TestIntegration_WorkitemListTagAndProjectFilters(t *testing.T) {
 	emptyProject, err := tc.RunCampInDir(dir, "workitem", "list", "--project", "/")
 	require.Error(t, err, "--project / must fail as empty after normalization: %s", emptyProject)
 }
+
+func TestIntegration_WorkitemListUnknownGroupWarns(t *testing.T) {
+	tc := GetSharedContainer(t)
+	dir := "/test/workitem-list-unknown-group"
+	_, err := tc.InitCampaign(dir, "workitem-list-unknown-group", "product")
+	require.NoError(t, err)
+	_, err = tc.RunCampInDir(dir, "workitem", "create", "auth-design", "--type", "design", "--title", "Auth Design")
+	require.NoError(t, err)
+
+	stdout, stderr, code, err := tc.RunCampSplitInDir(dir, "workitem", "list", "--group", "type")
+	require.NoError(t, err)
+	assert.Equal(t, 0, code, "unknown --group must not fail: %s", stderr)
+	assert.Contains(t, stderr, `warning: --group "type" matches no workitem group`)
+	assert.Contains(t, stderr, "did you mean `--group-by type`?")
+	assert.NotContains(t, stdout, "warning:", "warning belongs on stderr")
+
+	stdout, stderr, code, err = tc.RunCampSplitInDir(dir, "workitem", "list", "--json", "--group", "type")
+	require.NoError(t, err)
+	assert.Equal(t, 0, code, "unknown --group must not fail: %s", stderr)
+	var payload struct {
+		Items    []json.RawMessage `json:"items"`
+		Warnings []struct {
+			Code       string `json:"code"`
+			Value      string `json:"value"`
+			Message    string `json:"message"`
+			Suggestion string `json:"suggestion"`
+		} `json:"warnings"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(stdout)), &payload), "stdout must stay pure JSON: %s", stdout)
+	assert.Empty(t, payload.Items, "the filter result must not be reinterpreted")
+	require.Len(t, payload.Warnings, 1)
+	assert.Equal(t, "unknown_group", payload.Warnings[0].Code)
+	assert.Equal(t, "type", payload.Warnings[0].Value)
+	assert.Equal(t, "--group-by type", payload.Warnings[0].Suggestion)
+	assert.NotEmpty(t, payload.Warnings[0].Message)
+
+	stdout, _, code, err = tc.RunCampSplitInDir(dir, "workitem", "list", "--json")
+	require.NoError(t, err)
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, stdout, `"warnings"`, "warnings must be omitted when empty")
+}

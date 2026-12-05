@@ -72,3 +72,14 @@ func TestPayload_WarningsOmittedWhenEmpty(t *testing.T) {
 		t.Errorf("warnings = %#v", got)
 	}
 }
+
+func TestUnknownGroupWarnings_EmptyValueMatchesFilter(t *testing.T) {
+	items := []WorkItem{{Group: "alpha"}, {Group: ""}, {Group: ""}}
+	opts := FilterOptions{Groups: []string{""}, ShowParked: true}
+	if got := FilterAdvanced(items, opts); len(got) != 2 {
+		t.Fatalf("filter on empty group returned %d items, want the 2 ungrouped", len(got))
+	}
+	if got := UnknownGroupWarnings(opts.Groups, GroupVocabulary(items)); len(got) != 0 {
+		t.Errorf("empty --group value selects ungrouped items and must not warn, got %#v", got)
+	}
+}

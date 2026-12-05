@@ -400,11 +400,6 @@ func validateDisplayStatuses(statuses []string) error {
 	return nil
 }
 
-// warnDeprecatedStatus writes a deprecation notice to stderr when --status is
-// used. It does not alter behavior: --status still filters exactly as before,
-// and --json output is unchanged. The notice names the replacement flags so a
-// user or agent knows which of the two real axes (lifecycle stage or attention
-// stage) to use instead of the ambiguous union.
 // groupFilterWarnings reports --group values that match no group among all
 // discovered items, and prints them to stderr unless the caller emits JSON.
 func groupFilterWarnings(cmd *cobra.Command, state *discoveredWorkitems, groups []string, jsonOut bool) []wkitem.Warning {
@@ -417,6 +412,11 @@ func groupFilterWarnings(cmd *cobra.Command, state *discoveredWorkitems, groups 
 	return warnings
 }
 
+// warnDeprecatedStatus writes a deprecation notice to stderr when --status is
+// used. It does not alter behavior: --status still filters exactly as before,
+// and --json output is unchanged. The notice names the replacement flags so a
+// user or agent knows which of the two real axes (lifecycle stage or attention
+// stage) to use instead of the ambiguous union.
 func warnDeprecatedStatus(cmd *cobra.Command, statuses []string) {
 	if len(statuses) == 0 {
 		return
