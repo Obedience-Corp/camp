@@ -438,3 +438,29 @@ func TestCampCreate_ManifestAnnotations(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestCommand_PublishesAliases(t *testing.T) {
+	if !workitemCommandRegistered() {
+		t.Skip("workitem not registered in this profile")
+	}
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetArgs([]string{"__manifest"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("__manifest command failed: %v", err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(buf.Bytes(), &manifest); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	for alias, want := range map[string]string{"wi": "workitem", "workitems": "workitem"} {
+		if got := manifest.Aliases[alias]; got != want {
+			t.Errorf("alias %q -> %q, want %q", alias, got, want)
+		}
+	}
+	for alias, canonical := range manifest.Aliases {
+		if strings.Fields(alias)[len(strings.Fields(alias))-1] == strings.Fields(canonical)[len(strings.Fields(canonical))-1] {
+			t.Errorf("alias %q maps to itself", alias)
+		}
+	}
+}
