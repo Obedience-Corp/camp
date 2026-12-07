@@ -15,6 +15,10 @@ type Manifest struct {
 	Version  int            `json:"version"`
 	CLI      string         `json:"cli"`
 	Commands []CommandEntry `json:"commands"`
+	// Aliases maps each alias spelling of a command path to its canonical
+	// path, for example "wi list" to "workitem list", so an enforcer can
+	// decide an aliased invocation by the canonical entry.
+	Aliases map[string]string `json:"aliases,omitempty"`
 }
 
 // CommandEntry represents a single command's agent restriction metadata.
@@ -36,6 +40,8 @@ var manifestCmd = &cobra.Command{
 			Commands: []CommandEntry{},
 		}
 		walkCommands(cmd.Root(), "", &manifest.Commands)
+		manifest.Aliases = map[string]string{}
+		walkAliases(cmd.Root(), "", manifest.Aliases)
 		data, err := json.MarshalIndent(manifest, "", "  ")
 		if err != nil {
 			return err
@@ -78,6 +84,30 @@ func walkCommands(cmd *cobra.Command, prefix string, entries *[]CommandEntry) {
 
 		// Always recurse into subcommands regardless of parent annotation
 		walkCommands(child, path, entries)
+	}
+}
+
+// walkAliases records, for every visible command with aliases, each alias
+// spelling of its path under its canonical parent path. A parent's alias is
+// resolved first by the enforcer, so child aliases only need the canonical
+// parent prefix.
+func walkAliases(cmd *cobra.Command, prefix string, aliases map[string]string) {
+	for _, child := range cmd.Commands() {
+		if child.Hidden {
+			continue
+		}
+		path := child.Name()
+		if prefix != "" {
+			path = prefix + " " + child.Name()
+		}
+		for _, alias := range child.Aliases {
+			aliasPath := alias
+			if prefix != "" {
+				aliasPath = prefix + " " + alias
+			}
+			aliases[aliasPath] = path
+		}
+		walkAliases(child, path, aliases)
 	}
 }
 
