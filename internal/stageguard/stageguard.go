@@ -123,10 +123,38 @@ type GuardViolation struct {
 	// TotalBytes is the size of a Bulk violation's files. It is reported for
 	// display and is never itself a trigger.
 	TotalBytes int64
+	// PrefixTracked is true when CommonPrefix already holds tracked files.
+	// Ignoring such a directory would hide tracked work from git, and
+	// declaring it makes a mixed artifact root whose small new files are
+	// still committed and still counted, so neither clears the block.
+	PrefixTracked bool
+	// CleanDirs is set only when PrefixTracked is: the heaviest directories
+	// under CommonPrefix that hold no tracked files, heaviest first. When
+	// CleanDirsClear is true they are the fewest such directories whose
+	// removal from the batch brings it under the bulk limit; otherwise they
+	// are a breakdown for information only.
+	CleanDirs []DirTally
+	// CleanDirsClear reports whether ignoring or declaring CleanDirs would
+	// let the same commit pass the bulk guard.
+	CleanDirsClear bool
+	// OtherCleanDirs is set only when CleanDirsClear is: the remaining
+	// directories under CommonPrefix with no tracked files, heaviest by bytes
+	// first and capped. They are new and will be committed unless the user
+	// sets them aside too; camp offers no command for them because a clean
+	// folder may just as well be new source as render output.
+	OtherCleanDirs []DirTally
 	// Head is the commit a NestedRepo violation's repository points at, short
 	// form, or "" when it has no commits yet. It is reported so the user can
 	// tell which checkout they are looking at without leaving the message.
 	Head string
+}
+
+// DirTally is one directory's share of a Bulk violation's untracked files.
+type DirTally struct {
+	// Path is repo-relative and slash-separated, with no trailing slash.
+	Path  string
+	Count int
+	Bytes int64
 }
 
 // ReportOnly reports whether a violation must never cause exclusion. Tracked
