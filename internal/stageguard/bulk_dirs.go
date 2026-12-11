@@ -12,8 +12,9 @@ import (
 	camperrors "github.com/Obedience-Corp/camp/internal/errors"
 )
 
-// maxBulkBreakdown caps the informational list of clean directories shown
-// when no set of them clears the bulk guard.
+// maxBulkBreakdown caps each informational list of clean directories: the
+// breakdown when no set of them clears the bulk guard, and the folders left
+// out of a set that does.
 const maxBulkBreakdown = 5
 
 // describeBulkPrefix records whether a bulk violation's prefix already holds
@@ -39,7 +40,7 @@ func describeBulkPrefix(ctx context.Context, repoPath string, v *GuardViolation,
 		return nil
 	}
 	v.PrefixTracked = true
-	v.CleanDirs, v.CleanDirsClear = planCleanDirs(untracked, v.CommonPrefix, trackedDirSet(tracked), minCount)
+	v.CleanDirs, v.OtherCleanDirs, v.CleanDirsClear = planCleanDirs(untracked, v.CommonPrefix, trackedDirSet(tracked), minCount)
 	return nil
 }
 
@@ -80,7 +81,10 @@ func trackedDirSet(paths []string) map[string]bool {
 
 // planCleanDirs groups the untracked candidates under prefix by their
 // shallowest ancestor holding no tracked files, and picks the fewest of
-// those directories whose removal lets the batch pass the bulk guard.
+// those directories whose removal lets the batch pass the bulk guard. The
+// clean directories left out of that set are returned heaviest by bytes
+// first, so a render folder that would still be committed is named rather
+// than hidden in a count.
 //
 // Files whose own directory holds tracked files belong to no clean
 // directory: they sit beside tracked work and are the small scattered
@@ -89,7 +93,7 @@ func trackedDirSet(paths []string) map[string]bool {
 // Whether the guard passes is decided by rerunning the guard's own test on
 // what remains, not by subtracting from the prefix count, because clearing a
 // deep prefix can still leave a shallower ancestor over the limit.
-func planCleanDirs(untracked []Candidate, prefix string, trackedDirs map[string]bool, minCount int) ([]DirTally, bool) {
+func planCleanDirs(untracked []Candidate, prefix string, trackedDirs map[string]bool, minCount int) (dirs, others []DirTally, clear bool) {
 	owner := make([]string, len(untracked))
 	tallies := make(map[string]*DirTally)
 	for i, c := range untracked {
@@ -110,7 +114,7 @@ func planCleanDirs(untracked []Candidate, prefix string, trackedDirs map[string]
 		tally.Bytes += c.Size
 	}
 	if len(tallies) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
 
 	sorted := make([]DirTally, 0, len(tallies))
@@ -143,12 +147,23 @@ func planCleanDirs(untracked []Candidate, prefix string, trackedDirs map[string]
 	}
 
 	if !clears(len(sorted)) {
-		return sorted[:min(len(sorted), maxBulkBreakdown)], false
+		return sorted[:min(len(sorted), maxBulkBreakdown)], nil, false
 	}
 	// Removing more directories never raises any directory's count, so the
 	// smallest clearing prefix of the heaviest-first list can be bisected.
 	k := sort.Search(len(sorted), func(n int) bool { return clears(n + 1) }) + 1
-	return sorted[:k], true
+	others = append([]DirTally(nil), sorted[k:]...)
+	sort.Slice(others, func(i, j int) bool {
+		a, b := others[i], others[j]
+		if a.Bytes != b.Bytes {
+			return a.Bytes > b.Bytes
+		}
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		return a.Path < b.Path
+	})
+	return sorted[:k], others[:min(len(others), maxBulkBreakdown)], true
 }
 
 // cleanAncestor returns the shallowest directory below prefix, on the way to

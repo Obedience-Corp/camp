@@ -57,13 +57,18 @@ func TestRenderBulkRefusalMixedPrefixNamesCleanFolders(t *testing.T) {
 			{Path: "videos/festival-47-hours/work", Count: 273, Bytes: 15 << 20},
 		},
 		CleanDirsClear: true,
+		OtherCleanDirs: []stageguard.DirTally{
+			{Path: "videos/example-content/x", Count: 125, Bytes: 2 << 20},
+		},
 	}))
 
 	for _, want := range []string{
 		"  videos/   1,109 files, 104.0 MB, beside files git already tracks\n",
 		"    videos/obey-voice-cypherpunk/work/   627 files, 86.0 MB\n",
 		"    videos/festival-47-hours/work/       273 files, 15.0 MB\n",
-		"The other 209 new files under videos/ stay under the limit and would be committed.",
+		"The other 209 new files under videos/ stay under the limit and would be committed.\n" +
+			"  These among them are also new with nothing tracked, and are committed unless you set them aside too:\n" +
+			"    videos/example-content/x/            125 files, 2.0 MB\n\n",
 		"  gitignore them      echo 'videos/obey-voice-cypherpunk/work/' >> .gitignore\n" +
 			"                      echo 'videos/festival-47-hours/work/' >> .gitignore\n",
 		"  keep and sync them  camp artifacts add videos/obey-voice-cypherpunk/work\n" +
@@ -75,7 +80,7 @@ func TestRenderBulkRefusalMixedPrefixNamesCleanFolders(t *testing.T) {
 			t.Errorf("report missing %q; got:\n%s", want, got)
 		}
 	}
-	for _, never := range []string{"echo 'videos/' >>", "camp artifacts add videos\n"} {
+	for _, never := range []string{"echo 'videos/' >>", "camp artifacts add videos\n", "example-content/x/' >>", "add videos/example-content"} {
 		if strings.Contains(got, never) {
 			t.Errorf("report must not suggest %q for a folder holding tracked files; got:\n%s", never, got)
 		}

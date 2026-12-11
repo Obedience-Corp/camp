@@ -105,6 +105,8 @@ func TestIntegration_BulkMixedPrefixNamesCleanFolders(t *testing.T) {
 	report := blockedBulkCommit(t, tc, campPath)
 	assert.Contains(t, report, "media/   1,031 files")
 	assert.Contains(t, report, "beside files git already tracks")
+	assert.Contains(t, report, "are committed unless you set them aside too:\n"+
+		"    media/beta/work/    400 files,")
 	assert.Equal(t, []string{"media/alpha/work"}, printedArgs(printedDeclare, report))
 	assert.Equal(t, []string{"media/alpha/work/"}, printedArgs(printedGitignore, report))
 
@@ -122,6 +124,10 @@ func TestIntegration_BulkMixedPrefixNamesCleanFolders(t *testing.T) {
 					Path  string `json:"path"`
 					Files int    `json:"files"`
 				} `json:"clean_dirs"`
+				OtherCleanDirs []struct {
+					Path  string `json:"path"`
+					Files int    `json:"files"`
+				} `json:"other_clean_dirs"`
 				CleanDirsClear bool     `json:"clean_dirs_clear"`
 				Targets        []string `json:"targets"`
 				Remedies       []string `json:"remedies"`
@@ -139,6 +145,9 @@ func TestIntegration_BulkMixedPrefixNamesCleanFolders(t *testing.T) {
 	assert.Equal(t, []string{"media/alpha/work"}, entry.Bulk.Targets)
 	require.Len(t, entry.Bulk.CleanDirs, 1)
 	assert.Equal(t, 627, entry.Bulk.CleanDirs[0].Files)
+	require.Len(t, entry.Bulk.OtherCleanDirs, 1)
+	assert.Equal(t, "media/beta/work", entry.Bulk.OtherCleanDirs[0].Path)
+	assert.Equal(t, 400, entry.Bulk.OtherCleanDirs[0].Files)
 	assert.Equal(t, []string{"gitignore", "artifacts_add", "commit_large", "bulk_guard_off"}, entry.Bulk.Remedies)
 }
 
@@ -218,6 +227,7 @@ func TestIntegration_BulkMixedPrefixSeveralFoldersClear(t *testing.T) {
 
 	report := blockedBulkCommit(t, tc, campPath)
 	assert.Contains(t, report, "keep and sync them")
+	assert.Contains(t, report, "set them aside too:\n    media/c/work/   28 files,")
 	targets := printedArgs(printedDeclare, report)
 	require.Equal(t, []string{"media/a/work", "media/b/work"}, targets)
 	for _, target := range targets {

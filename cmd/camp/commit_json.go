@@ -92,6 +92,11 @@ type bulkAdviceJSON struct {
 	// they are a breakdown only. Always an array, never null.
 	CleanDirs      []bulkDirJSON `json:"clean_dirs"`
 	CleanDirsClear bool          `json:"clean_dirs_clear"`
+	// OtherCleanDirs lists, when CleanDirsClear is true, the other folders
+	// under Path with nothing tracked, heaviest by bytes first. They are not
+	// targets: they will be committed unless the caller sets them aside too.
+	// Always an array, never null.
+	OtherCleanDirs []bulkDirJSON `json:"other_clean_dirs"`
 	// Targets are the directories the gitignore and artifacts_add remedies
 	// apply to. Always an array, never null.
 	Targets []string `json:"targets"`
@@ -109,15 +114,21 @@ type bulkDirJSON struct {
 func newBulkAdviceJSON(advice cmdutil.BulkAdvice) *bulkAdviceJSON {
 	doc := &bulkAdviceJSON{
 		HasTrackedFiles: advice.Violation.PrefixTracked,
-		CleanDirs:       []bulkDirJSON{},
+		CleanDirs:       bulkDirsJSON(advice.Violation.CleanDirs),
+		OtherCleanDirs:  bulkDirsJSON(advice.Violation.OtherCleanDirs),
 		CleanDirsClear:  advice.Violation.CleanDirsClear,
 		Targets:         append([]string{}, advice.Targets...),
 		Remedies:        advice.Remedies(),
 	}
-	for _, dir := range advice.Violation.CleanDirs {
-		doc.CleanDirs = append(doc.CleanDirs, bulkDirJSON{Path: dir.Path, Files: dir.Count, Bytes: dir.Bytes})
-	}
 	return doc
+}
+
+func bulkDirsJSON(dirs []stageguard.DirTally) []bulkDirJSON {
+	out := make([]bulkDirJSON, 0, len(dirs))
+	for _, dir := range dirs {
+		out = append(out, bulkDirJSON{Path: dir.Path, Files: dir.Count, Bytes: dir.Bytes})
+	}
+	return out
 }
 
 // Exclusion reasons. size_guard is the auto-handled case; the next two come

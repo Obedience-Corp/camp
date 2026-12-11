@@ -18,6 +18,7 @@ func TestApplyGuardRefusalCarriesBulkAdvice(t *testing.T) {
 		wantTargets  []string
 		wantRemedies []string
 		wantClean    int
+		wantOthers   int
 	}{
 		{
 			name:         "clean prefix targets the prefix",
@@ -29,12 +30,14 @@ func TestApplyGuardRefusalCarriesBulkAdvice(t *testing.T) {
 			name: "mixed prefix targets the clean folders",
 			violation: stageguard.GuardViolation{
 				CommonPrefix: "media", Count: 1031, TotalBytes: 4096, PrefixTracked: true, CleanDirsClear: true,
-				CleanDirs: []stageguard.DirTally{{Path: "media/alpha/work", Count: 627, Bytes: 2048}},
+				CleanDirs:      []stageguard.DirTally{{Path: "media/alpha/work", Count: 627, Bytes: 2048}},
+				OtherCleanDirs: []stageguard.DirTally{{Path: "media/beta/work", Count: 400, Bytes: 1024}},
 			},
 			wantTracked:  true,
 			wantTargets:  []string{"media/alpha/work"},
 			wantRemedies: []string{"gitignore", "artifacts_add", "commit_large", "bulk_guard_off"},
 			wantClean:    1,
+			wantOthers:   1,
 		},
 		{
 			name: "mixed prefix with no clearing set offers only the overrides",
@@ -67,6 +70,7 @@ func TestApplyGuardRefusalCarriesBulkAdvice(t *testing.T) {
 					Bulk   *struct {
 						HasTrackedFiles bool              `json:"has_tracked_files"`
 						CleanDirs       []json.RawMessage `json:"clean_dirs"`
+						OtherCleanDirs  []json.RawMessage `json:"other_clean_dirs"`
 						Targets         []string          `json:"targets"`
 						Remedies        []string          `json:"remedies"`
 					} `json:"bulk"`
@@ -86,8 +90,11 @@ func TestApplyGuardRefusalCarriesBulkAdvice(t *testing.T) {
 			if bulk.HasTrackedFiles != tc.wantTracked {
 				t.Errorf("has_tracked_files = %v, want %v", bulk.HasTrackedFiles, tc.wantTracked)
 			}
-			if bulk.Targets == nil || bulk.CleanDirs == nil {
-				t.Errorf("targets and clean_dirs must be arrays, never null:\n%s", buf.String())
+			if bulk.Targets == nil || bulk.CleanDirs == nil || bulk.OtherCleanDirs == nil {
+				t.Errorf("targets, clean_dirs and other_clean_dirs must be arrays, never null:\n%s", buf.String())
+			}
+			if len(bulk.OtherCleanDirs) != tc.wantOthers {
+				t.Errorf("other_clean_dirs has %d entries, want %d", len(bulk.OtherCleanDirs), tc.wantOthers)
 			}
 			if !slices.Equal(bulk.Targets, tc.wantTargets) {
 				t.Errorf("targets = %v, want %v", bulk.Targets, tc.wantTargets)

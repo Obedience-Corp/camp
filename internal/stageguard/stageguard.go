@@ -137,6 +137,12 @@ type GuardViolation struct {
 	// CleanDirsClear reports whether ignoring or declaring CleanDirs would
 	// let the same commit pass the bulk guard.
 	CleanDirsClear bool
+	// OtherCleanDirs is set only when CleanDirsClear is: the remaining
+	// directories under CommonPrefix with no tracked files, heaviest by bytes
+	// first and capped. They are new and will be committed unless the user
+	// sets them aside too; camp offers no command for them because a clean
+	// folder may just as well be new source as render output.
+	OtherCleanDirs []DirTally
 	// Head is the commit a NestedRepo violation's repository points at, short
 	// form, or "" when it has no commits yet. It is reported so the user can
 	// tell which checkout they are looking at without leaving the message.

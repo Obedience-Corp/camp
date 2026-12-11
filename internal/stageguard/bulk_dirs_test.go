@@ -47,6 +47,7 @@ func TestPlanCleanDirs(t *testing.T) {
 		minCount   int
 		wantDirs   []string
 		wantCounts []int
+		wantOthers []string
 		wantClear  bool
 	}{
 		{
@@ -60,6 +61,7 @@ func TestPlanCleanDirs(t *testing.T) {
 			minCount:   1000,
 			wantDirs:   []string{"media/alpha/work"},
 			wantCounts: []int{627},
+			wantOthers: []string{"media/beta/work"},
 			wantClear:  true,
 		},
 		{
@@ -74,6 +76,7 @@ func TestPlanCleanDirs(t *testing.T) {
 			minCount:   50,
 			wantDirs:   []string{"media/alpha/work", "media/beta/work"},
 			wantCounts: []int{30, 29},
+			wantOthers: []string{"media/gamma/work"},
 			wantClear:  true,
 		},
 		{
@@ -133,9 +136,12 @@ func TestPlanCleanDirs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dirs, clear := planCleanDirs(tc.candidates, tc.prefix, tracked, tc.minCount)
+			dirs, others, clear := planCleanDirs(tc.candidates, tc.prefix, tracked, tc.minCount)
 			if clear != tc.wantClear {
 				t.Errorf("clear = %v, want %v", clear, tc.wantClear)
+			}
+			if got := tallyPaths(others); !slices.Equal(got, tc.wantOthers) {
+				t.Errorf("others = %v, want %v", got, tc.wantOthers)
 			}
 			if got := tallyPaths(dirs); !slices.Equal(got, tc.wantDirs) {
 				t.Fatalf("dirs = %v, want %v", got, tc.wantDirs)
@@ -146,6 +152,39 @@ func TestPlanCleanDirs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The folders left out of the clearing set rank by bytes, so a heavy render
+// folder with fewer files is named before a light one with many.
+func TestPlanCleanDirsOthersRankByBytes(t *testing.T) {
+	tracked := trackedDirSet([]string{"media/README.md"})
+	candidates := concat(
+		bulkCandidates("media/scripts", 40, 10),
+		bulkCandidates("media/renders", 8, 1<<20),
+		bulkCandidates("media/footage", 60, 1<<10),
+	)
+	dirs, others, clear := planCleanDirs(candidates, "media", tracked, 50)
+	if !clear {
+		t.Fatal("removing the heaviest folder should clear the batch")
+	}
+	if got := tallyPaths(dirs); !slices.Equal(got, []string{"media/footage"}) {
+		t.Errorf("dirs = %v, want [media/footage]", got)
+	}
+	if got := tallyPaths(others); !slices.Equal(got, []string{"media/renders", "media/scripts"}) {
+		t.Errorf("others = %v, want renders before scripts", got)
+	}
+}
+
+func TestPlanCleanDirsOthersAreCapped(t *testing.T) {
+	tracked := trackedDirSet([]string{"media/README.md"})
+	groups := [][]Candidate{bulkCandidates("media/big", 60, 1<<10)}
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		groups = append(groups, bulkCandidates("media/"+name, 2, 1<<10))
+	}
+	_, others, clear := planCleanDirs(concat(groups...), "media", tracked, 50)
+	if !clear || len(others) != maxBulkBreakdown {
+		t.Errorf("clear = %v, others = %d; want true, %d", clear, len(others), maxBulkBreakdown)
 	}
 }
 

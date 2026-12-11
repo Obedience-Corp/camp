@@ -134,22 +134,35 @@ func renderCleanDirs(out io.Writer, advice BulkAdvice) {
 		return
 	}
 	width := 0
-	for _, dir := range worst.CleanDirs {
-		width = max(width, len(dir.Path)+1)
+	for _, dirs := range [][]stageguard.DirTally{worst.CleanDirs, worst.OtherCleanDirs} {
+		for _, dir := range dirs {
+			width = max(width, len(dir.Path)+1)
+		}
 	}
 	_, _ = fmt.Fprintf(out, "  Folders with nothing tracked:\n")
 	moved := 0
 	for _, dir := range worst.CleanDirs {
 		moved += dir.Count
-		_, _ = fmt.Fprintf(out, "    %-*s   %s files, %s\n",
-			width, dir.Path+"/", ui.FormatCount(dir.Count), ui.FormatBytes(dir.Bytes))
+		renderDirTally(out, dir, width)
 	}
-	if worst.CleanDirsClear {
-		_, _ = fmt.Fprintf(out, "  The other %s new files under %s/ stay under the limit and would be committed.\n\n",
-			ui.FormatCount(worst.Count-moved), worst.CommonPrefix)
+	if !worst.CleanDirsClear {
+		_, _ = fmt.Fprintf(out, "  Setting every such folder aside would still leave the commit over the limit.\n\n")
 		return
 	}
-	_, _ = fmt.Fprintf(out, "  Setting every such folder aside would still leave the commit over the limit.\n\n")
+	_, _ = fmt.Fprintf(out, "  The other %s new files under %s/ stay under the limit and would be committed.\n",
+		ui.FormatCount(worst.Count-moved), worst.CommonPrefix)
+	if len(worst.OtherCleanDirs) > 0 {
+		_, _ = fmt.Fprintf(out, "  These among them are also new with nothing tracked, and are committed unless you set them aside too:\n")
+		for _, dir := range worst.OtherCleanDirs {
+			renderDirTally(out, dir, width)
+		}
+	}
+	_, _ = fmt.Fprintln(out)
+}
+
+func renderDirTally(out io.Writer, dir stageguard.DirTally, width int) {
+	_, _ = fmt.Fprintf(out, "    %-*s   %s files, %s\n",
+		width, dir.Path+"/", ui.FormatCount(dir.Count), ui.FormatBytes(dir.Bytes))
 }
 
 func firstOnly(i int, label string) string {
