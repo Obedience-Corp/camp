@@ -485,3 +485,52 @@ func TestStageAllCommitsADirectoryLinkInsideARootAsItsLink(t *testing.T) {
 		t.Fatal("a small file beside the link must still be staged")
 	}
 }
+
+func TestReadTreeIntoTempIndexKeepsCachedStatData(t *testing.T) {
+	f := newCaptureFixture(t)
+	f.seed()
+	f.write("edit.md", "staged by the user\n")
+	f.write("new.md", "new\n")
+	f.git("add", "edit.md", "new.md")
+	before := f.index()
+
+	ctx := context.Background()
+	tmpPath, _, err := BuildTempIndexPath(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer RemoveTempIndex(tmpPath)
+	if err := ReadTreeIntoTempIndex(ctx, f.repo, tmpPath); err != nil {
+		t.Fatalf("ReadTreeIntoTempIndex: %v", err)
+	}
+
+	tmpGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", f.repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+tmpPath)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	if got := strings.TrimSpace(tmpGit("diff", "--cached", "--name-status", "HEAD")); got != "" {
+		t.Fatalf("temp index must equal HEAD, leaking nothing the user staged; diff: %q", got)
+	}
+	inKeep := false
+	for _, line := range strings.Split(tmpGit("ls-files", "--debug", "--", "keep.md"), "\n") {
+		if line == "keep.md" {
+			inKeep = true
+			continue
+		}
+		if fields := strings.Fields(line); inKeep && len(fields) >= 2 && fields[0] == "size:" {
+			if fields[1] == "0" {
+				t.Fatal("keep.md lost its cached stat data; the commit would rehash every tracked file")
+			}
+			inKeep = false
+		}
+	}
+	if !bytes.Equal(f.index(), before) {
+		t.Fatal("seeding the temp index changed the user's real index")
+	}
+}
