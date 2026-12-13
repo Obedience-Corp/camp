@@ -224,13 +224,38 @@ func CopyFile(src, dst string) error {
 // lets the paths this job stages become the repository's first commit, which
 // is what should happen: the content was captured (or named) when the job was
 // enqueued, and nothing about an unborn branch makes that content less real.
+//
+// A bare `git read-tree HEAD` leaves every entry without stat data, so the
+// commit that follows rehashes every tracked file in the worktree: tens of
+// seconds in a large camp. The temp index is therefore seeded from a copy of
+// the real index and reset to HEAD with a single-tree merge, which keeps the
+// cached stat data of every entry that matches HEAD and drops anything staged.
+// When the real index cannot be copied or merged (missing, unmerged entries),
+// the plain read-tree is still correct, only slower.
 func ReadTreeIntoTempIndex(ctx context.Context, repoPath, tmpPath string) error {
-	args := []string{"-C", repoPath, "read-tree", "HEAD"}
 	if !headResolvable(ctx, repoPath) {
-		args = []string{"-C", repoPath, "read-tree", "--empty"}
+		return readTreeIntoIndex(ctx, repoPath, tmpPath, "--empty")
 	}
+	if seedFromRealIndex(repoPath, tmpPath) {
+		if err := readTreeIntoIndex(ctx, repoPath, tmpPath, "-m", "HEAD"); err == nil {
+			return nil
+		}
+	}
+	return readTreeIntoIndex(ctx, repoPath, tmpPath, "HEAD")
+}
+
+func seedFromRealIndex(repoPath, tmpPath string) bool {
+	gitDir, err := ResolveGitDir(repoPath)
+	if err != nil {
+		return false
+	}
+	return CopyFile(filepath.Join(gitDir, "index"), tmpPath) == nil
+}
+
+func readTreeIntoIndex(ctx context.Context, repoPath, indexPath string, treeArgs ...string) error {
+	args := append([]string{"-C", repoPath, "read-tree"}, treeArgs...)
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+tmpPath)
+	cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return camperrors.NewGit("read-tree", "", "", strings.TrimSpace(string(out)), err)
