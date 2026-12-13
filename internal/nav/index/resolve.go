@@ -84,6 +84,9 @@ func Resolve(ctx context.Context, opts ResolveOptions) (*ResolveResult, error) {
 	if festival, err := resolveFestivalID(ctx, opts); festival != nil || err != nil {
 		return festival, err
 	}
+	if item, err := resolveWorkitemRef(ctx, opts); item != nil || err != nil {
+		return item, err
+	}
 	return resolveWithQuery(ctx, opts)
 }
 
