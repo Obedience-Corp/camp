@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSyncDetectsStaleLocalBranchDrift(t *testing.T) {
+func TestSyncFastForwardsStaleLocalBranch(t *testing.T) {
 	tc := GetSharedContainer(t)
 	campPath, projPath, barePath := setupSyncFallbackCampaign(t, tc, "sync-drift")
 
@@ -53,13 +53,14 @@ printf 'recorded=%%s\nstale=%%s\n' "$recorded" "$stale"
 	require.NotEqual(t, shas.recorded, shas.stale)
 
 	syncOutput, err := tc.RunCampInDir(campPath, "sync")
-	require.Error(t, err, "sync must report stale branch drift instead of exiting cleanly")
-	assert.Contains(t, syncOutput, "local main tip")
-	assert.Contains(t, syncOutput, shas.stale[:8])
-	assert.Contains(t, syncOutput, shas.recorded[:8])
+	require.NoError(t, err, "sync should fast-forward a strictly behind branch: %s", syncOutput)
+	assert.Equal(t, shas.recorded, tc.GitOutput(t, projPath, "rev-parse", "main"),
+		"sync must move the local branch to the recorded commit")
+	assert.Equal(t, "main", tc.GitOutput(t, projPath, "symbolic-ref", "--short", "HEAD"),
+		"sync must leave the submodule on its branch")
 
 	_, err = tc.RunCampInDir(campPath, "refs-sync")
-	require.NoError(t, err, "refs-sync should not regress the recorded pointer after drift repair")
+	require.NoError(t, err, "refs-sync should not regress the recorded pointer after the fast-forward")
 
 	recordedAfter := tc.GitOutput(t, campPath, "ls-tree", "HEAD", "--", "projects/subproj")
 	assert.Contains(t, recordedAfter, shas.recorded, "recorded gitlink must remain at the newer commit")

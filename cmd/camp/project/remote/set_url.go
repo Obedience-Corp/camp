@@ -148,7 +148,7 @@ func runProjectRemoteSetURL(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return camperrors.Wrap(err, "resolve .gitmodules section")
 		}
-		state.oldDeclaredURL, err = git.GetDeclaredURL(ctx, campRoot, state.submoduleName)
+		state.oldDeclaredURL, err = git.GetDeclaredURL(ctx, campRoot, submodulePath)
 		if err != nil {
 			return camperrors.Wrap(err, "read .gitmodules URL")
 		}

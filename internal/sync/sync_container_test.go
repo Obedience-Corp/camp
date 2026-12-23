@@ -633,6 +633,31 @@ func TestReverseSyncLocalURLs_NoLocalPaths(t *testing.T) {
 	}
 }
 
+func TestReverseSyncLocalURLs_UsesDeclaredSectionName(t *testing.T) {
+	ctx := context.Background()
+	repoRoot := setupTestRepo(t)
+	subPath := setupSubmodule(t, repoRoot, "projects/sub")
+	runGit(t, repoRoot, "config", "-f", ".gitmodules", "--rename-section",
+		"submodule.projects/sub", "submodule.legacy-sub")
+	remoteURL := "git@github.com:test-org/sub.git"
+	runGit(t, subPath, "remote", "set-url", "origin", remoteURL)
+
+	if _, err := NewSyncer(repoRoot).reverseSyncLocalURLs(ctx); err != nil {
+		t.Fatalf("reverseSyncLocalURLs() error = %v", err)
+	}
+
+	declared, err := exec.Command("git", "-C", repoRoot, "config", "-f", ".gitmodules", "submodule.legacy-sub.url").Output()
+	if err != nil {
+		t.Fatalf("read declared URL: %v", err)
+	}
+	if got := strings.TrimSpace(string(declared)); got != remoteURL {
+		t.Errorf("declared URL = %q, want %q", got, remoteURL)
+	}
+	if err := exec.Command("git", "-C", repoRoot, "config", "-f", ".gitmodules", "submodule.projects/sub.url").Run(); err == nil {
+		t.Error("reverse sync created a second section named after the path")
+	}
+}
+
 func TestReverseSyncLocalURLs_LocalPathWithRemote(t *testing.T) {
 	ctx := context.Background()
 	repoRoot := setupTestRepo(t)
