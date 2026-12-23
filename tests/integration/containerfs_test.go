@@ -70,7 +70,7 @@ var containerFSPackages = []containerFSPackage{
 	{ImportPath: "./cmd/camp", MinTests: 31, TestPattern: "^Test(HopResumeFS|ExploreExecuteDoesNotWriteConfig|ExploreExecuteRefusesInvalidFlags|ExploreExecuteKeepsStderrJSONWhenAJobFailed|SuiteUpdateFS)"},
 	{ImportPath: "./internal/starter", MinTests: 7},
 	{ImportPath: "./internal/clone", MinTests: 30},
-	{ImportPath: "./internal/sync", MinTests: 32},
+	{ImportPath: "./internal/sync", MinTests: 33},
 	{ImportPath: "./internal/commands/fresh", MinTests: 8},
 	// The dungeon-move commit tests need a real repository to commit into.
 	// The capture and install tests rebuild the index of a real repository.

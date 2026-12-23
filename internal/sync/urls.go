@@ -127,7 +127,11 @@ func (s *Syncer) reverseSyncLocalURLs(ctx context.Context) ([]URLChange, error) 
 			continue
 		}
 
-		if err := git.SetDeclaredURL(ctx, s.repoRoot, path, remoteURL); err != nil {
+		name, err := git.SubmoduleNameForPath(ctx, s.repoRoot, path)
+		if err != nil {
+			return changes, camperrors.Wrapf(err, "reverse-sync %s", path)
+		}
+		if err := git.SetDeclaredURL(ctx, s.repoRoot, name, remoteURL); err != nil {
 			return changes, camperrors.Wrapf(err, "reverse-sync %s", path)
 		}
 

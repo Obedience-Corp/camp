@@ -45,7 +45,7 @@ git -C %[1]s commit -m 'add subproj'
 	return campPath, projPath, barePath
 }
 
-func TestSyncFallback_QuarantineDirty(t *testing.T) {
+func TestSyncUnavailableCommitPreservesDirtyCheckout(t *testing.T) {
 	tc := GetSharedContainer(t)
 	campPath, projPath, _ := setupRemoveSubmoduleCampaign(t, tc, "sync-fallback")
 
@@ -59,18 +59,20 @@ git -C %[2]s commit -m 'record unreachable submodule pointer'
 printf 'dirty work\n' > %[1]s/dirty.txt
 	`, projPath, campPath))
 
-	// Trigger fallback path. The command exits non-zero because the restored
-	// default-branch checkout intentionally differs from the unreachable gitlink.
-	output, err := tc.RunCampInDir(campPath, "sync", "--force")
-	require.Error(t, err, "sync should report drift after stale fallback")
-	assert.Contains(t, output, "recorded commit unavailable")
+	before := tc.GitOutput(t, projPath, "rev-parse", "HEAD")
 
-	// Assert: dirty file was preserved in the quarantine sibling.
-	quarantine := strings.TrimSpace(tc.Shell(t, fmt.Sprintf(`find %[1]s/projects -maxdepth 1 -type d -name 'subproj.sync-quarantine-*' | head -n 1`, campPath)))
-	require.NotEmpty(t, quarantine, "dirty submodule dir should be quarantine-renamed")
-	exists, err := tc.CheckFileExists(quarantine + "/dirty.txt")
+	// An initialized checkout belongs to the user: sync must report the
+	// unavailable commit without moving or resetting it, even with --force.
+	output, err := tc.RunCampInDir(campPath, "sync", "--force")
+	require.Error(t, err, "sync should fail when the recorded commit is unavailable")
+	assert.Contains(t, output, "not our ref 1111111111111111111111111111111111111111")
+
+	exists, err := tc.CheckFileExists(projPath + "/dirty.txt")
 	require.NoError(t, err)
-	assert.True(t, exists, "dirty file must survive in quarantine")
+	assert.True(t, exists, "dirty file must stay in the checkout")
+	assert.Equal(t, before, tc.GitOutput(t, projPath, "rev-parse", "HEAD"), "sync must not move HEAD")
+	quarantine := strings.TrimSpace(tc.Shell(t, fmt.Sprintf(`find %[1]s/projects -maxdepth 1 -type d -name 'subproj.sync-quarantine-*' | head -n 1`, campPath)))
+	assert.Empty(t, quarantine, "an initialized checkout must not be renamed aside")
 
 	// Assert: .git points at parent-managed submodule metadata, not a standalone clone.
 	tc.Shell(t, fmt.Sprintf(`

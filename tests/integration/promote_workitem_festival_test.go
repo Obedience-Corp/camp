@@ -69,7 +69,7 @@ func TestIntegration_PromoteWorkitemToFestival_MigratesLinkAndTagsFE(t *testing.
 	// Doctor is clean: the migrated link resolves, so no broken-link finding.
 	doctorOut, err := tc.RunCampInDir(path, "workitem", "doctor")
 	require.NoError(t, err, "doctor should exit clean: %s", doctorOut)
-	assert.Contains(t, doctorOut, "0 findings", "doctor should report no findings: %s", doctorOut)
+	assert.Contains(t, doctorOut, "No issues found.", "doctor should report no findings: %s", doctorOut)
 
 	// After promote: a commit in the same worktree carries FE-<festival ref>
 	// and no longer the retired design WI-<ref>.

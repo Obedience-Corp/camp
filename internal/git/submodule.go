@@ -280,17 +280,13 @@ func CompareURLs(ctx context.Context, repoRoot, submodulePath string) (*URLCompa
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	submoduleName, err := SubmoduleNameForPath(ctx, repoRoot, submodulePath)
+
+	declared, err := GetDeclaredURL(ctx, repoRoot, submodulePath)
 	if err != nil {
 		return nil, err
 	}
 
-	declared, err := GetDeclaredURL(ctx, repoRoot, submoduleName)
-	if err != nil {
-		return nil, err
-	}
-
-	active, err := GetActiveURL(ctx, repoRoot, submoduleName)
+	active, err := GetActiveURL(ctx, repoRoot, submodulePath)
 	if err != nil {
 		return nil, err
 	}
@@ -365,17 +361,17 @@ func RemoteOriginURL(ctx context.Context, submodulePath string) (string, error) 
 }
 
 // SetDeclaredURL updates the URL in .gitmodules for a submodule.
-func SetDeclaredURL(ctx context.Context, repoRoot, submodulePath, newURL string) error {
+func SetDeclaredURL(ctx context.Context, repoRoot, submoduleName, newURL string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
 	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot,
 		"config", "-f", ".gitmodules",
-		fmt.Sprintf("submodule.%s.url", submodulePath), newURL)
+		fmt.Sprintf("submodule.%s.url", submoduleName), newURL)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return camperrors.Wrapf(err, "set declared URL for %s: %s", submodulePath, strings.TrimSpace(string(output)))
+		return camperrors.Wrapf(err, "set declared URL for %s: %s", submoduleName, strings.TrimSpace(string(output)))
 	}
 
 	return nil

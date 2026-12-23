@@ -267,17 +267,17 @@ func TestIntegration_DoctorBrokenLinks(t *testing.T) {
 	require.NoError(t, err)
 	out, err := tc.RunCampInDir(dir, "workitem", "doctor")
 	require.Error(t, err, "doctor must exit non-zero on errors: %s", out)
-	assert.Contains(t, out, "workitem.link.broken")
+	assert.Contains(t, out, "Linked workitem is missing")
 
 	// 2. Replace scope.path with ../escape -> out-of-bounds via schema-violation.
 	_, _, err = tc.ExecCommand("sh", "-c",
 		"sed -i 's|projects/camp-timeline|../escape|' "+dir+"/.campaign/workitems/links.yaml")
 	require.NoError(t, err)
 	out, _ = tc.RunCampInDir(dir, "workitem", "doctor")
-	// Note: doctor surfaces either out-of-bounds or schema.violation depending on
-	// which validator catches it first; assert at least one of them is present.
+	// Doctor reports out-of-bounds or an invalid record depending on which
+	// validator catches it first; assert at least one of them is present.
 	assert.True(t,
-		strings.Contains(out, "workitem.scope.out-of-bounds") || strings.Contains(out, "workitem.schema.violation"),
+		strings.Contains(out, "Linked location is outside this camp") || strings.Contains(out, "Invalid link record"),
 		"expected out-of-bounds or schema violation finding in: %s", out)
 
 	// 3. Corrupt YAML -> error from Load surfaces via wrapped error (not a
@@ -310,7 +310,7 @@ links:
 `))
 	out, err = tc.RunCampInDir(dir, "workitem", "doctor")
 	require.Error(t, err)
-	assert.Contains(t, out, "workitem.link.duplicate-primary")
+	assert.Contains(t, out, "More than one primary link")
 
 	// 5. stale-quest-id requires the quest_id field shipped by sequence 03;
 	// this assertion is deferred to that sequence's integration tests.
